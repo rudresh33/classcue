@@ -19,8 +19,54 @@
 
   <title>ClassCue — by KYUJUSAN 93</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: #F6F3EC;
+    }
+    #k93-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-color: #F6F3EC;
+      opacity: 1;
+      transition: opacity 300ms ease-in;
+    }
+    #k93-splash img {
+      width: 112px;
+      height: 112px;
+      object-fit: contain;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #k93-splash {
+        transition: none;
+      }
+    }
+  </style>
 </head>
 <body>
+  <div id="k93-splash" aria-hidden="true">
+    <img src="assets/assets/brand/kyujusan_emblem.png" alt="KYUJUSAN 93" width="112" height="112" onerror="this.style.display='none'">
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var splash = document.getElementById('k93-splash');
+      if (!splash) return;
+      splash.style.pointerEvents = 'none';
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        splash.remove();
+        return;
+      }
+      splash.style.opacity = '0';
+      splash.addEventListener('transitionend', function () {
+        if (splash.parentNode) splash.parentNode.removeChild(splash);
+      }, { once: true });
+    }, { once: true });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'app_tokens.dart';
+
 /// Semantic color tuple for high-contrast academic status chips and callouts.
 class StatusStyle {
   const StatusStyle({
@@ -22,97 +24,103 @@ class StatusStyle {
   final IconData icon;
 }
 
-/// KYUJUSAN 93 warm editorial palette and accessible semantic status tokens for ClassCue.
+/// KYUJUSAN 93 warm editorial theme and backward-compatible token aliases.
 ///
 /// Principle: Let the logo carry the gold; let the application carry the warmth.
 class AppTheme {
   const AppTheme._();
 
-  // Warm editorial surfaces & borders
-  static const Color warmIvory = Color(0xFFFAF9F6);
-  static const Color surfaceTint = warmIvory;
-  static const Color pureWhite = Color(0xFFFFFFFF);
-  static const Color warmSubSurface = Color(0xFFF4F1EA);
-  static const Color cardBorder = Color(0xFFE8E5DF);
-  static const Color warmBorderStrong = Color(0xFFD9D4CA);
+  // Warm editorial surfaces & borders (aliased to AppTokens)
+  static const Color warmIvory = AppTokens.canvas;
+  static const Color surfaceTint = AppTokens.tint;
+  static const Color pureWhite = AppTokens.surface;
+  static const Color warmSubSurface = AppTokens.stone;
+  static const Color cardBorder = AppTokens.borderSubtle;
+  static const Color warmBorderStrong = AppTokens.borderStrong;
 
   // Typography & primary ink tokens
-  static const Color inkPrimary = Color(0xFF242321); // Soft Charcoal
-  static const Color inkSecondary = Color(0xFF4A4741); // Warm Graphite
-  static const Color inkMuted = Color(0xFF6E6A63); // Warm Stone
+  static const Color inkPrimary = AppTokens.ink;
+  static const Color inkSecondary = AppTokens.inkSecondary;
+  static const Color inkMuted = AppTokens.inkSoft;
 
   // Restrained Champagne Gold brand accents
-  static const Color champagneGold = Color(0xFFC5A46D);
-  static const Color champagneGoldDark = Color(0xFF8C6D3B); // WCAG AA on light
-  static const Color champagneGoldSoft = Color(0xFFF6F1E7);
-  static const Color champagneGoldBorder = Color(0xFFE3D4B7);
+  static const Color champagneGold = AppTokens.gold;
+  static const Color champagneGoldDark = AppTokens.goldDeep;
+  static const Color champagneGoldSoft = AppTokens.goldWash;
+  static const Color champagneGoldBorder = AppTokens.goldBorder;
 
   // Warm terracotta accent for Admin role & permanent scope cues
-  static const Color warmTerracotta = Color(0xFF8A3B12);
-  static const Color warmTerracottaSoft = Color(0xFFFFF5ED);
-  static const Color warmTerracottaBorder = Color(0xFFF5C9A8);
+  static const Color warmTerracotta = AppTokens.terracotta;
+  static const Color warmTerracottaSoft = AppTokens.terracottaWash;
+  static const Color warmTerracottaBorder = AppTokens.terracottaBorder;
 
-  /// Light editorial Android/iOS system bars matching Warm Ivory & Pure White surfaces.
+  /// Transparent edge-to-edge system bars with dark icons across Android
+  /// 3-button and gesture navigation.
   static const SystemUiOverlayStyle systemUiOverlayStyle = SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: Brightness.dark,
     statusBarBrightness: Brightness.light,
-    systemNavigationBarColor: pureWhite,
-    systemNavigationBarDividerColor: cardBorder,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarDividerColor: Colors.transparent,
     systemNavigationBarIconBrightness: Brightness.dark,
+    systemNavigationBarContrastEnforced: false,
   );
 
-  /// Computes safe bottom padding for modal bottom sheets across Android 3-button nav,
-  /// Android gesture nav, edge-to-edge mode, and open soft keyboards without double-padding.
-  static double sheetBottomPadding(BuildContext context, {double extra = 20}) {
+  /// Computes safe bottom padding for modal bottom sheets across Android
+  /// 3-button nav, gesture nav, edge-to-edge mode, and open soft keyboards
+  /// without double-padding.
+  static double sheetBottomPadding(
+    BuildContext context, {
+    double extra = AppTokens.s16,
+  }) {
     final viewPaddingBottom = MediaQuery.viewPaddingOf(context).bottom;
     final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
     return math.max(viewPaddingBottom, viewInsetsBottom) + extra;
   }
 
-  // Accessible Semantic Status Styles (zero indigo or purple anywhere)
+  // Accessible Semantic Status Styles (>= 5:1 warm & teal editorial pairs)
   static const StatusStyle scheduledStyle = StatusStyle(
     label: 'Scheduled',
     shortLabel: 'Scheduled',
-    foreground: Color(0xFF1E6B4B),
-    background: Color(0xFFECF7F1),
-    border: Color(0xFFC5E5D5),
+    foreground: AppTokens.success,
+    background: AppTokens.successWash,
+    border: AppTokens.successBorder,
     icon: Icons.check_circle_outline_rounded,
   );
 
   static const StatusStyle cancelledStyle = StatusStyle(
     label: 'Cancelled',
     shortLabel: 'Cancelled',
-    foreground: Color(0xFFB42318),
-    background: Color(0xFFFEF2F2),
-    border: Color(0xFFFECACA),
+    foreground: AppTokens.danger,
+    background: AppTokens.dangerWash,
+    border: AppTokens.dangerBorder,
     icon: Icons.cancel_outlined,
   );
 
   static const StatusStyle pendingStyle = StatusStyle(
     label: 'Rescheduling Pending',
     shortLabel: 'Pending',
-    foreground: Color(0xFFB45309),
-    background: Color(0xFFFFFBEB),
-    border: Color(0xFFFDE68A),
+    foreground: AppTokens.warn,
+    background: AppTokens.warnWash,
+    border: AppTokens.warnBorder,
     icon: Icons.schedule_rounded,
   );
 
   static const StatusStyle rescheduledStyle = StatusStyle(
     label: 'Rescheduled',
     shortLabel: 'Rescheduled',
-    foreground: Color(0xFF2B5B84),
-    background: Color(0xFFEFF6FB),
-    border: Color(0xFFC2DAEE),
+    foreground: AppTokens.info,
+    background: AppTokens.infoWash,
+    border: AppTokens.infoBorder,
     icon: Icons.event_repeat_rounded,
   );
 
   static const StatusStyle coveredStyle = StatusStyle(
     label: 'Covered',
     shortLabel: 'Covered',
-    foreground: Color(0xFF0F766E),
-    background: Color(0xFFF0FDFA),
-    border: Color(0xFF99F6E4),
+    foreground: AppTokens.info,
+    background: AppTokens.infoWash,
+    border: AppTokens.infoBorder,
     icon: Icons.person_add_alt_1_rounded,
   );
 
@@ -143,44 +151,44 @@ class AppTheme {
             ? const StatusStyle(
                 label: 'Voting Open',
                 shortLabel: 'Open',
-                foreground: Color(0xFF1E6B4B),
-                background: Color(0xFFECF7F1),
-                border: Color(0xFFC5E5D5),
+                foreground: AppTokens.success,
+                background: AppTokens.successWash,
+                border: AppTokens.successBorder,
                 icon: Icons.how_to_vote_rounded,
               )
             : const StatusStyle(
                 label: 'Awaiting Confirmation',
                 shortLabel: 'Closed',
-                foreground: Color(0xFFB45309),
-                background: Color(0xFFFFFBEB),
-                border: Color(0xFFFDE68A),
+                foreground: AppTokens.warn,
+                background: AppTokens.warnWash,
+                border: AppTokens.warnBorder,
                 icon: Icons.hourglass_bottom_rounded,
               );
       case 'confirmed':
         return const StatusStyle(
           label: 'Confirmed',
           shortLabel: 'Confirmed',
-          foreground: Color(0xFF2B5B84),
-          background: Color(0xFFEFF6FB),
-          border: Color(0xFFC2DAEE),
+          foreground: AppTokens.info,
+          background: AppTokens.infoWash,
+          border: AppTokens.infoBorder,
           icon: Icons.verified_rounded,
         );
       case 'cancelled_fallback':
         return const StatusStyle(
           label: 'Cancelled (Fallback)',
           shortLabel: 'Fallback',
-          foreground: Color(0xFFB42318),
-          background: Color(0xFFFEF2F2),
-          border: Color(0xFFFECACA),
+          foreground: AppTokens.danger,
+          background: AppTokens.dangerWash,
+          border: AppTokens.dangerBorder,
           icon: Icons.event_busy_rounded,
         );
       case 'superseded':
         return const StatusStyle(
           label: 'Superseded',
           shortLabel: 'Superseded',
-          foreground: inkMuted,
-          background: warmSubSurface,
-          border: cardBorder,
+          foreground: AppTokens.inkSoft,
+          background: AppTokens.stone,
+          border: AppTokens.borderSubtle,
           icon: Icons.layers_clear_rounded,
         );
       default:
@@ -190,239 +198,377 @@ class AppTheme {
 
   static ThemeData lightTheme() {
     const colorScheme = ColorScheme.light(
-      primary: inkPrimary,
-      onPrimary: pureWhite,
-      primaryContainer: champagneGoldSoft,
-      onPrimaryContainer: inkPrimary,
-      secondary: champagneGoldDark,
-      onSecondary: pureWhite,
-      secondaryContainer: warmSubSurface,
-      onSecondaryContainer: inkPrimary,
-      tertiary: Color(0xFF0F766E),
-      onTertiary: pureWhite,
-      tertiaryContainer: Color(0xFFF0FDFA),
-      onTertiaryContainer: Color(0xFF0F766E),
-      error: Color(0xFFB42318),
-      onError: pureWhite,
-      errorContainer: Color(0xFFFEF2F2),
-      onErrorContainer: Color(0xFFB42318),
-      surface: pureWhite,
-      onSurface: inkPrimary,
-      onSurfaceVariant: inkMuted,
-      surfaceContainerLowest: pureWhite,
-      surfaceContainerLow: warmIvory,
-      surfaceContainer: warmSubSurface,
-      surfaceContainerHigh: Color(0xFFECE8DF),
-      surfaceContainerHighest: Color(0xFFE4DFD5),
-      outline: cardBorder,
-      outlineVariant: cardBorder,
-      shadow: Color(0x1F242321),
-      scrim: Color(0x66242321),
-      inverseSurface: inkPrimary,
-      onInverseSurface: warmIvory,
-      inversePrimary: champagneGold,
+      primary: AppTokens.ink,
+      onPrimary: AppTokens.canvas,
+      primaryContainer: AppTokens.goldWash,
+      onPrimaryContainer: AppTokens.ink,
+      secondary: AppTokens.gold,
+      onSecondary: AppTokens.ink,
+      secondaryContainer: AppTokens.stone,
+      onSecondaryContainer: AppTokens.ink,
+      tertiary: AppTokens.info,
+      onTertiary: AppTokens.surface,
+      tertiaryContainer: AppTokens.infoWash,
+      onTertiaryContainer: AppTokens.info,
+      error: AppTokens.danger,
+      onError: AppTokens.surface,
+      errorContainer: AppTokens.dangerWash,
+      onErrorContainer: AppTokens.danger,
+      surface: AppTokens.surface,
+      onSurface: AppTokens.ink,
+      onSurfaceVariant: AppTokens.inkSoft,
+      surfaceContainerLowest: AppTokens.surface,
+      surfaceContainerLow: AppTokens.surface,
+      surfaceContainer: AppTokens.stone,
+      surfaceContainerHigh: AppTokens.stone,
+      surfaceContainerHighest: AppTokens.stone,
+      surfaceTint: Colors.transparent,
+      outline: AppTokens.borderSubtle,
+      outlineVariant: AppTokens.borderSubtle,
+      shadow: AppTokens.shadowElev2,
+      scrim: AppTokens.scrim,
+      inverseSurface: AppTokens.ink,
+      onInverseSurface: AppTokens.canvas,
+      inversePrimary: AppTokens.gold,
     );
+
+    const textTheme = TextTheme(
+      displayLarge: AppTokens.display,
+      displayMedium: AppTokens.title,
+      displaySmall: AppTokens.emptyTitle,
+      headlineLarge: AppTokens.title,
+      headlineMedium: AppTokens.emptyTitle,
+      headlineSmall: AppTokens.cardTitle,
+      titleLarge: AppTokens.emptyTitle,
+      titleMedium: AppTokens.cardTitle,
+      titleSmall: AppTokens.label,
+      bodyLarge: AppTokens.body,
+      bodyMedium: AppTokens.body,
+      bodySmall: AppTokens.meta,
+      labelLarge: AppTokens.button,
+      labelMedium: AppTokens.label,
+      labelSmall: AppTokens.eyebrow,
+    );
+
+    final inputRadius = BorderRadius.circular(AppTokens.rInput);
 
     return ThemeData(
       useMaterial3: true,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: warmIvory,
+      fontFamily: AppTokens.fontBody,
+      textTheme: textTheme,
+      scaffoldBackgroundColor: AppTokens.canvas,
+      splashColor: AppTokens.splashGold,
+      highlightColor: Colors.transparent,
+      hoverColor: AppTokens.splashGold,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
+          TargetPlatform.iOS: FadeUpwardsPageTransitionsBuilder(),
+          TargetPlatform.macOS: FadeUpwardsPageTransitionsBuilder(),
+        },
+      ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: pureWhite,
-        foregroundColor: inkPrimary,
+        backgroundColor: Colors.transparent,
+        foregroundColor: AppTokens.ink,
         surfaceTintColor: Colors.transparent,
         systemOverlayStyle: systemUiOverlayStyle,
         elevation: 0,
-        scrolledUnderElevation: 0.5,
+        scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: TextStyle(
-          color: inkPrimary,
-          fontSize: 19,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.3,
-        ),
+        titleTextStyle: AppTokens.brandWordmark,
       ),
       cardTheme: CardThemeData(
-        color: pureWhite,
+        color: AppTokens.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: cardBorder),
+          borderRadius: BorderRadius.circular(AppTokens.rCard),
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: pureWhite,
+        backgroundColor: AppTokens.surface,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        titleTextStyle: AppTokens.emptyTitle,
+        contentTextStyle: AppTokens.body,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.rHero),
+        ),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: pureWhite,
+        backgroundColor: AppTokens.tint,
+        modalBackgroundColor: AppTokens.tint,
         surfaceTintColor: Colors.transparent,
+        modalBarrierColor: AppTokens.scrim,
+        elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppTokens.rSheetTop),
+          ),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: pureWhite,
+        backgroundColor: AppTokens.surface,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: champagneGoldSoft,
+        indicatorColor: AppTokens.goldWash,
         elevation: 0,
-        height: 68,
+        height: AppTokens.dockHeight,
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
-          return IconThemeData(color: selected ? inkPrimary : inkMuted);
+          return IconThemeData(
+            color: selected ? AppTokens.ink : AppTokens.inkSoft,
+          );
         }),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
-          return TextStyle(
-            fontSize: 11.5,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? inkPrimary : inkMuted,
-          );
+          return selected
+              ? AppTokens.label
+              : AppTokens.caption.copyWith(color: AppTokens.inkSoft);
         }),
-      ),
-      segmentedButtonTheme: SegmentedButtonThemeData(
-        style: ButtonStyle(
-          backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) return inkPrimary;
-            return pureWhite;
-          }),
-          foregroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) return pureWhite;
-            return inkSecondary;
-          }),
-          side: const WidgetStatePropertyAll(BorderSide(color: cardBorder)),
-          shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-          textStyle: const WidgetStatePropertyAll(
-            TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-          ),
-        ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: pureWhite,
+        fillColor: AppTokens.stone,
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 13,
+          horizontal: AppTokens.s16,
+          vertical: AppTokens.s12,
         ),
-        labelStyle: const TextStyle(color: inkMuted),
-        hintStyle: const TextStyle(color: inkMuted),
-        prefixIconColor: inkMuted,
-        suffixIconColor: inkMuted,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: cardBorder),
+        labelStyle: AppTokens.meta,
+        hintStyle: AppTokens.body.copyWith(color: AppTokens.inkSoft),
+        helperStyle: AppTokens.caption,
+        errorStyle: AppTokens.caption.copyWith(color: AppTokens.danger),
+        prefixIconColor: AppTokens.inkSoft,
+        suffixIconColor: AppTokens.inkSoft,
+        border: UnderlineInputBorder(
+          borderRadius: inputRadius,
+          borderSide: BorderSide.none,
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: cardBorder),
+        enabledBorder: UnderlineInputBorder(
+          borderRadius: inputRadius,
+          borderSide: BorderSide.none,
         ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: champagneGoldDark, width: 1.5),
+        focusedBorder: UnderlineInputBorder(
+          borderRadius: inputRadius,
+          borderSide: const BorderSide(
+            color: AppTokens.goldDeep,
+            width: AppTokens.focusBorderWidth,
+          ),
+        ),
+        errorBorder: UnderlineInputBorder(
+          borderRadius: inputRadius,
+          borderSide: const BorderSide(
+            color: AppTokens.danger,
+            width: AppTokens.focusBorderWidth,
+          ),
+        ),
+        focusedErrorBorder: UnderlineInputBorder(
+          borderRadius: inputRadius,
+          borderSide: const BorderSide(
+            color: AppTokens.danger,
+            width: AppTokens.focusBorderWidth,
+          ),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: inkPrimary,
-          foregroundColor: pureWhite,
-          disabledBackgroundColor: warmSubSurface,
-          disabledForegroundColor: inkMuted,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+          backgroundColor: AppTokens.ink,
+          foregroundColor: AppTokens.canvas,
+          disabledBackgroundColor: AppTokens.stone,
+          disabledForegroundColor: AppTokens.inkSoft,
+          minimumSize: const Size(0, AppTokens.buttonHeight),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppTokens.s20,
+            vertical: AppTokens.s12,
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+          shape: const StadiumBorder(),
+          textStyle: AppTokens.button,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: inkPrimary,
-          backgroundColor: pureWhite,
-          side: const BorderSide(color: cardBorder),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+          foregroundColor: AppTokens.ink,
+          backgroundColor: AppTokens.stone,
+          disabledForegroundColor: AppTokens.inkSoft,
+          disabledBackgroundColor: AppTokens.stone,
+          side: BorderSide.none,
+          minimumSize: const Size(0, AppTokens.buttonHeight),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppTokens.s20,
+            vertical: AppTokens.s12,
           ),
-          textStyle: const TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: 13.5,
-          ),
+          shape: const StadiumBorder(),
+          textStyle: AppTokens.button,
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: inkPrimary,
-          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+          foregroundColor: AppTokens.ink,
+          disabledForegroundColor: AppTokens.inkSoft,
+          minimumSize: const Size(AppTokens.touchMin, AppTokens.touchMin),
+          shape: const StadiumBorder(),
+          textStyle: AppTokens.button,
         ),
       ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
-        backgroundColor: inkPrimary,
-        foregroundColor: pureWhite,
-        elevation: 2,
+        backgroundColor: AppTokens.ink,
+        foregroundColor: AppTokens.canvas,
+        shape: StadiumBorder(),
+        elevation: 4,
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: pureWhite,
-        selectedColor: champagneGoldSoft,
-        secondarySelectedColor: champagneGoldSoft,
-        checkmarkColor: inkPrimary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-        side: const BorderSide(color: cardBorder),
-        labelStyle: const TextStyle(
-          color: inkPrimary,
-          fontSize: 12.5,
-          fontWeight: FontWeight.w600,
-        ),
+        backgroundColor: AppTokens.stone,
+        selectedColor: AppTokens.ink,
+        secondarySelectedColor: AppTokens.ink,
+        checkmarkColor: AppTokens.canvas,
+        shape: const StadiumBorder(),
+        side: BorderSide.none,
+        labelStyle: AppTokens.pill,
+        secondaryLabelStyle: AppTokens.label.copyWith(color: AppTokens.canvas),
       ),
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return inkPrimary;
+          if (states.contains(WidgetState.selected)) return AppTokens.ink;
           return Colors.transparent;
         }),
-        checkColor: const WidgetStatePropertyAll(pureWhite),
-        side: const BorderSide(color: warmBorderStrong, width: 1.5),
+        checkColor: const WidgetStatePropertyAll(AppTokens.canvas),
+        side: const BorderSide(
+          color: AppTokens.borderStrong,
+          width: AppTokens.focusBorderWidth,
+        ),
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return pureWhite;
-          return inkMuted;
+          if (states.contains(WidgetState.selected)) return AppTokens.surface;
+          return AppTokens.inkSoft;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return inkPrimary;
-          return warmSubSurface;
+          if (states.contains(WidgetState.selected)) return AppTokens.ink;
+          return AppTokens.stone;
         }),
-        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return inkPrimary;
-          return warmBorderStrong;
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+        trackOutlineWidth: const WidgetStatePropertyAll(0),
+      ),
+      datePickerTheme: DatePickerThemeData(
+        backgroundColor: AppTokens.surface,
+        surfaceTintColor: Colors.transparent,
+        headerBackgroundColor: AppTokens.tint,
+        headerForegroundColor: AppTokens.ink,
+        headerHeadlineStyle: AppTokens.title,
+        headerHelpStyle: AppTokens.eyebrow,
+        weekdayStyle: AppTokens.eyebrow,
+        dayStyle: AppTokens.tabular(AppTokens.body),
+        yearStyle: AppTokens.tabular(AppTokens.body),
+        dayForegroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return AppTokens.canvas;
+          if (states.contains(WidgetState.disabled)) {
+            return AppTokens.inkSoft.withValues(alpha: 0.45);
+          }
+          return AppTokens.ink;
         }),
+        dayBackgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return AppTokens.ink;
+          return Colors.transparent;
+        }),
+        todayForegroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return AppTokens.canvas;
+          return AppTokens.goldDeep;
+        }),
+        todayBackgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return AppTokens.ink;
+          return Colors.transparent;
+        }),
+        todayBorder: const BorderSide(
+          color: AppTokens.goldDeep,
+          width: AppTokens.focusBorderWidth,
+        ),
+        yearForegroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return AppTokens.canvas;
+          return AppTokens.ink;
+        }),
+        yearBackgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return AppTokens.ink;
+          return Colors.transparent;
+        }),
+        dividerColor: AppTokens.hairline,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.rHero),
+        ),
+      ),
+      timePickerTheme: TimePickerThemeData(
+        backgroundColor: AppTokens.surface,
+        dialBackgroundColor: AppTokens.stone,
+        dialHandColor: AppTokens.ink,
+        dialTextColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return AppTokens.canvas;
+          return AppTokens.ink;
+        }),
+        hourMinuteColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return AppTokens.goldWash;
+          return AppTokens.stone;
+        }),
+        hourMinuteTextColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return AppTokens.ink;
+          return AppTokens.inkSoft;
+        }),
+        dayPeriodColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return AppTokens.ink;
+          return AppTokens.stone;
+        }),
+        dayPeriodTextColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return AppTokens.canvas;
+          return AppTokens.inkSoft;
+        }),
+        dayPeriodBorderSide: BorderSide.none,
+        entryModeIconColor: AppTokens.inkSoft,
+        helpTextStyle: AppTokens.eyebrow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.rHero),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: AppTokens.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 4,
+        textStyle: AppTokens.body,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.rInput),
+        ),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: AppTokens.ink,
+          borderRadius: BorderRadius.circular(AppTokens.s8),
+        ),
+        textStyle: AppTokens.caption.copyWith(color: AppTokens.canvas),
       ),
       progressIndicatorTheme: const ProgressIndicatorThemeData(
-        color: champagneGoldDark,
-        linearTrackColor: cardBorder,
+        color: AppTokens.goldDeep,
+        linearTrackColor: AppTokens.stone,
       ),
       badgeTheme: const BadgeThemeData(
-        backgroundColor: Color(0xFFB42318),
-        textColor: pureWhite,
+        backgroundColor: AppTokens.danger,
+        textColor: AppTokens.surface,
       ),
       dividerTheme: const DividerThemeData(
-        color: cardBorder,
-        thickness: 1,
+        color: AppTokens.hairline,
+        thickness: AppTokens.hairlineWidth,
         space: 1,
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: inkPrimary,
-        contentTextStyle: const TextStyle(
-          color: warmIvory,
-          fontSize: 13,
-          fontWeight: FontWeight.w500,
-        ),
-        actionTextColor: champagneGold,
+        backgroundColor: AppTokens.ink,
+        contentTextStyle: AppTokens.meta.copyWith(color: AppTokens.canvas),
+        actionTextColor: AppTokens.gold,
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.rSnack),
+        ),
+        insetPadding: const EdgeInsets.fromLTRB(
+          AppTokens.s16,
+          0,
+          AppTokens.s16,
+          AppTokens.snackBottomMargin,
+        ),
       ),
     );
   }

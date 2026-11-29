@@ -8,6 +8,7 @@ import 'core/config/env.dart';
 import 'core/router/app_router.dart';
 import 'core/services/supabase_service.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/brand_splash_gate.dart';
 import 'core/widgets/env_setup_error_screen.dart';
 import 'features/auth/auth_provider.dart';
 import 'features/notifications/notifications_provider.dart';
@@ -104,6 +105,8 @@ class _ClassCueAppState extends State<ClassCueApp> {
         title: 'ClassCue — by KYUJUSAN 93',
         theme: AppTheme.lightTheme(),
         routerConfig: _router!,
+        builder: (context, child) =>
+            BrandSplashGate(child: child ?? const SizedBox.shrink()),
       ),
     );
   }
