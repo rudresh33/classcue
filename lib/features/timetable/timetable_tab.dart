@@ -8,51 +8,74 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/widgets.dart';
 import '../auth/auth_provider.dart';
+import '../notifications/notifications_provider.dart';
 import '../polls/create_poll_sheet.dart';
 import '../polls/polls_provider.dart';
 import 'lecture_detail_sheet.dart';
 import 'timetable_provider.dart';
 
 /// Main Timetable / My Lectures tab implementing:
-/// - Today's Commute Snapshot card (Student/CR — Nielsen #1, course-aware coverage)
-/// - Pinned Non-Routine Lecture Reminder banner (Faculty — Nielsen #6, active covering course)
+/// - Slim "Timetable updated · `<IST>`" bar visible to all roles (taps to Change Log)
+/// - Compact single-focus Today's Commute Snapshot card (Student/CR — Nielsen #1)
+/// - Pinned Non-Routine Lecture Reminder banner (Faculty — Nielsen #6)
 /// - Today / Weekly segmented toggle, week switcher, Mon–Sat horizontal day selector
-/// - Lecture Cards opening LectureDetailSheet
-/// - Privacy assurance note for Student role
+/// - Clean 3-row Lecture Cards opening LectureDetailSheet
 class TimetableTab extends StatelessWidget {
-  const TimetableTab({super.key});
+  const TimetableTab({super.key, this.onOpenChangeLog});
+
+  final VoidCallback? onOpenChangeLog;
+
+  DateTime? _computeLatestUpdate(
+    TimetableProvider timetable,
+    NotificationsProvider notifications,
+  ) {
+    DateTime? latest = timetable.latestSessionUpdatedAt;
+    for (final h in notifications.history) {
+      if (latest == null || h.createdAt.isAfter(latest)) {
+        latest = h.createdAt;
+      }
+    }
+    return latest;
+  }
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final timetable = context.watch<TimetableProvider>();
+    final notifications = context.watch<NotificationsProvider>();
     final profile = auth.profile!;
     final service = auth.service;
     final sessions = timetable.displayedSessions;
+    final latestUpdate = _computeLatestUpdate(timetable, notifications);
 
     return RefreshIndicator(
       onRefresh: () => timetable.refreshAll(),
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
         children: [
-          // 1. Role-specific top certainty banner
-          if (profile.isStudent || profile.isCr)
+          // 1. Slim "Last Updated" Bar for Everyone (taps straight to Change Log)
+          _LastUpdatedBar(latestUpdate: latestUpdate, onTap: onOpenChangeLog),
+          const SizedBox(height: 10),
+
+          // 2. Role-specific compact certainty card (single focus, no banner stacking)
+          if (profile.isStudent || profile.isCr) ...[
             _CommuteSnapshotCard(
               todaySessions: timetable.myTodaySessions,
               service: service,
               profile: profile,
-            )
-          else if (profile.isFaculty &&
-              timetable.upcoming48hNonRoutine.isNotEmpty)
+            ),
+            const SizedBox(height: 12),
+          ] else if (profile.isFaculty &&
+              timetable.upcoming48hNonRoutine.isNotEmpty) ...[
             _NonRoutineReminderBanner(
               sessions: timetable.upcoming48hNonRoutine,
               service: service,
               onTapSession: (s) => _openDetail(context, s),
             ),
+            const SizedBox(height: 12),
+          ],
 
-          const SizedBox(height: 14),
-
-          // 2. Today / Weekly segmented toggle
+          // 3. Today / Weekly segmented toggle
           SegmentedButton<TimetableViewMode>(
             segments: const [
               ButtonSegment(
@@ -71,16 +94,16 @@ class TimetableTab extends StatelessWidget {
             onSelectionChanged: (sel) => timetable.setViewMode(sel.first),
           ),
 
-          // 3. Weekly switcher + Mon-Sat horizontal selector
+          // 4. Weekly switcher + Mon-Sat horizontal selector
           if (timetable.viewMode == TimetableViewMode.weekly) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             _WeekSwitcherBar(
               weekMonday: timetable.selectedWeekMonday,
               onPrev: () => timetable.shiftWeek(-1),
               onThisWeek: timetable.jumpToThisWeek,
               onNext: () => timetable.shiftWeek(1),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             _DaySelectorStrip(
               weekMonday: timetable.selectedWeekMonday,
               selectedDay: timetable.selectedDay,
@@ -89,7 +112,7 @@ class TimetableTab extends StatelessWidget {
               onSelectDay: timetable.selectDay,
             ),
           ] else ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Row(
               children: [
                 Text(
@@ -113,9 +136,9 @@ class TimetableTab extends StatelessWidget {
             ),
           ],
 
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
 
-          // 4. Content state
+          // 5. Lecture list / empty / error states
           if (timetable.isLoading && sessions.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 48),
@@ -161,36 +184,13 @@ class TimetableTab extends StatelessWidget {
               ),
             ),
 
-          // 5. Privacy boundary note for students
+          // 6. Subtle privacy footnote for students
           if (profile.isStudent) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppTheme.cardBorder),
-              ),
-              child: const Row(
-                children: [
-                  Icon(
-                    Icons.verified_user_outlined,
-                    size: 16,
-                    color: AppTheme.secondarySlate,
-                  ),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Scoped strictly to your cohort & lab batch. Private faculty calendars remain protected by database RLS.',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppTheme.inkMuted,
-                        height: 1.35,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            const SizedBox(height: 6),
+            const Text(
+              'Scoped to your cohort & lab batch · Private faculty calendars remain protected by RLS.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11, color: AppTheme.inkMuted),
             ),
           ],
         ],
@@ -234,7 +234,73 @@ class TimetableTab extends StatelessWidget {
   }
 }
 
-/// Top "Today's Commute Snapshot" card (Nielsen #1 — Commuter Certainty).
+/// Slim, high-clarity "Timetable updated" bar visible to all roles.
+class _LastUpdatedBar extends StatelessWidget {
+  const _LastUpdatedBar({required this.latestUpdate, this.onTap});
+
+  final DateTime? latestUpdate;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = latestUpdate != null
+        ? 'Timetable updated · ${DateTimeUtils.formatTimestampIst(latestUpdate!)}'
+        : 'Timetable up to date · View Change Log';
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppTheme.cardBorder),
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.history_rounded,
+              size: 15,
+              color: AppTheme.primaryIndigo,
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.inkPrimary,
+                ),
+              ),
+            ),
+            if (onTap != null) ...[
+              const SizedBox(width: 4),
+              const Text(
+                'Log',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.primaryIndigo,
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 16,
+                color: AppTheme.primaryIndigo,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Tightened, single-focus "Today's Commute Snapshot" card (Nielsen #1).
 class _CommuteSnapshotCard extends StatelessWidget {
   const _CommuteSnapshotCard({
     required this.todaySessions,
@@ -275,13 +341,6 @@ class _CommuteSnapshotCard extends StatelessWidget {
       }
     }
 
-    final hasAlerts =
-        cancelledCount > 0 ||
-        coveredCount > 0 ||
-        pendingCount > 0 ||
-        rescheduledCount > 0 ||
-        roomChangedCount > 0;
-
     final alertParts = <String>[
       if (cancelledCount > 0) '$cancelledCount Cancelled',
       if (coveredCount > 0) '$coveredCount Covered',
@@ -299,22 +358,27 @@ class _CommuteSnapshotCard extends StatelessWidget {
               : nextCourse.code)
         : 'Lecture';
 
+    final String headline;
+    if (todaySessions.isEmpty) {
+      headline = 'No lectures on campus today.';
+    } else if (activeCount == 0) {
+      headline = 'All classes today are cancelled or pending.';
+    } else if (nextActive != null) {
+      headline =
+          'Next: $nextCourseLabel · ${DateTimeUtils.formatSqlTime(nextActive.startTime)} · ${service.roomById(nextActive.roomId)?.roomNumber ?? 'Room'}';
+    } else {
+      headline = 'All lectures for today have finished.';
+    }
+
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [Color(0xFF312E81), Color(0xFF4338CA)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: AppTheme.primaryIndigo.withValues(alpha: 0.2),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -324,99 +388,49 @@ class _CommuteSnapshotCard extends StatelessWidget {
               const Icon(
                 Icons.directions_bus_outlined,
                 color: Colors.white,
-                size: 18,
+                size: 16,
               ),
-              const SizedBox(width: 7),
+              const SizedBox(width: 6),
               const Text(
-                "Today's Commute Snapshot",
+                'Today',
                 style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
+                  color: Colors.white70,
+                  fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '$activeCount / ${todaySessions.length} active',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                  ),
+              Text(
+                '$activeCount/${todaySessions.length} active',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          if (todaySessions.isEmpty)
-            const Text(
-              'No lectures on campus today — no commute required.',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            )
-          else if (activeCount == 0)
-            const Text(
-              'All classes today are cancelled or pending — check alerts before commuting.',
-              style: TextStyle(
-                color: Color(0xFFFEE2E2),
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-            )
-          else if (nextActive != null)
-            Text(
-              'Next: $nextCourseLabel at ${DateTimeUtils.formatSqlTime(nextActive.startTime)} · ${service.roomById(nextActive.roomId)?.roomNumber ?? 'Room'} (${AppTheme.statusStyleFor(nextActive.status).shortLabel})',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-            )
-          else
-            const Text(
-              'All scheduled lectures for today have finished.',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-              ),
+          const SizedBox(height: 5),
+          Text(
+            headline,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: (todaySessions.isNotEmpty && activeCount == 0)
+                  ? const Color(0xFFFEE2E2)
+                  : Colors.white,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
             ),
-          if (hasAlerts) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEF3C7),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.notifications_active_outlined,
-                    size: 15,
-                    color: Color(0xFF92400E),
-                  ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      'Changes today: ${alertParts.join(' · ')}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF92400E),
-                      ),
-                    ),
-                  ),
-                ],
+          ),
+          if (alertParts.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Updates: ${alertParts.join(' · ')}',
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFFFDE68A),
               ),
             ),
           ],
@@ -441,7 +455,7 @@ class _NonRoutineReminderBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: const Color(0xFFEEF2FF),
         borderRadius: BorderRadius.circular(14),
@@ -454,21 +468,21 @@ class _NonRoutineReminderBanner extends StatelessWidget {
             children: [
               Icon(
                 Icons.push_pin_rounded,
-                size: 16,
+                size: 15,
                 color: AppTheme.primaryIndigo,
               ),
               SizedBox(width: 6),
               Text(
-                'Non-Routine Lecture Reminder (Next 48h)',
+                'Non-Routine Reminder (Next 48h)',
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w800,
                   color: AppTheme.primaryIndigo,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           ...sessions.take(3).map((s) {
             final course = service.courseById(s.activeCourseId);
             final room = service.roomById(s.roomId);
@@ -481,7 +495,7 @@ class _NonRoutineReminderBanner extends StatelessWidget {
               onTap: () => onTapSession(s),
               borderRadius: BorderRadius.circular(8),
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
+                padding: const EdgeInsets.symmetric(vertical: 3),
                 child: Row(
                   children: [
                     StatusBadge.lecture(s.status, compact: true),
@@ -492,7 +506,7 @@ class _NonRoutineReminderBanner extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: AppTheme.inkPrimary,
                         ),
@@ -500,7 +514,7 @@ class _NonRoutineReminderBanner extends StatelessWidget {
                     ),
                     const Icon(
                       Icons.chevron_right_rounded,
-                      size: 18,
+                      size: 17,
                       color: AppTheme.inkMuted,
                     ),
                   ],

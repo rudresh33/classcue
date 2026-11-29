@@ -43,6 +43,7 @@ class RoleShellScreen extends StatefulWidget {
 
 class _RoleShellScreenState extends State<RoleShellScreen> {
   int _selectedIndex = 0;
+  int _openChangeLogTick = 0;
 
   @override
   void didUpdateWidget(covariant RoleShellScreen oldWidget) {
@@ -50,6 +51,14 @@ class _RoleShellScreenState extends State<RoleShellScreen> {
     if (oldWidget.roleKey != widget.roleKey) {
       _selectedIndex = 0;
     }
+  }
+
+  void _openChangeLogTab(String role) {
+    final alertsTabIndex = role == 'faculty' ? 3 : 2;
+    setState(() {
+      _selectedIndex = alertsTabIndex;
+      _openChangeLogTick++;
+    });
   }
 
   @override
@@ -142,13 +151,18 @@ class _RoleShellScreenState extends State<RoleShellScreen> {
     required int unreadCount,
     required int openCoverageCount,
   }) {
+    final timetablePage = TimetableTab(
+      onOpenChangeLog: () => _openChangeLogTab(role),
+    );
+    final alertsPage = AlertsLogTab(openChangeLogTick: _openChangeLogTick);
+
     if (role == 'faculty') {
       return [
-        const _TabSpec(
+        _TabSpec(
           label: 'My Lectures',
           icon: Icons.calendar_today_outlined,
           selectedIcon: Icons.calendar_today_rounded,
-          page: TimetableTab(),
+          page: timetablePage,
         ),
         _TabSpec(
           label: 'Open Slots',
@@ -167,7 +181,7 @@ class _RoleShellScreenState extends State<RoleShellScreen> {
           label: 'Alerts & Log',
           icon: Icons.notifications_outlined,
           selectedIcon: Icons.notifications_rounded,
-          page: const AlertsLogTab(),
+          page: alertsPage,
           badgeCount: unreadCount,
         ),
       ];
@@ -175,11 +189,11 @@ class _RoleShellScreenState extends State<RoleShellScreen> {
 
     if (role == 'admin') {
       return [
-        const _TabSpec(
+        _TabSpec(
           label: 'Timetable',
           icon: Icons.calendar_today_outlined,
           selectedIcon: Icons.calendar_today_rounded,
-          page: TimetableTab(),
+          page: timetablePage,
         ),
         const _TabSpec(
           label: 'Polls',
@@ -191,7 +205,7 @@ class _RoleShellScreenState extends State<RoleShellScreen> {
           label: 'Alerts & Log',
           icon: Icons.notifications_outlined,
           selectedIcon: Icons.notifications_rounded,
-          page: const AlertsLogTab(),
+          page: alertsPage,
           badgeCount: unreadCount,
         ),
         const _TabSpec(
@@ -205,11 +219,11 @@ class _RoleShellScreenState extends State<RoleShellScreen> {
 
     // Student & CR
     return [
-      const _TabSpec(
+      _TabSpec(
         label: 'Timetable',
         icon: Icons.calendar_today_outlined,
         selectedIcon: Icons.calendar_today_rounded,
-        page: TimetableTab(),
+        page: timetablePage,
       ),
       const _TabSpec(
         label: 'Polls',
@@ -221,7 +235,7 @@ class _RoleShellScreenState extends State<RoleShellScreen> {
         label: 'Alerts & Log',
         icon: Icons.notifications_outlined,
         selectedIcon: Icons.notifications_rounded,
-        page: const AlertsLogTab(),
+        page: alertsPage,
         badgeCount: unreadCount,
       ),
     ];

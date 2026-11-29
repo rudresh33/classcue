@@ -35,6 +35,9 @@ class SupabaseService {
   bool get isReferenceLoaded => _referenceLoaded;
   Map<String, FacultyDirectoryEntry> get facultyDirectory =>
       Map.unmodifiable(_facultyDirectory);
+  List<FacultyDirectoryEntry> get activeFaculty =>
+      _facultyDirectory.values.where((f) => f.isActive).toList()
+        ..sort((a, b) => a.fullName.compareTo(b.fullName));
   List<Cohort> get cohorts =>
       _cohorts.values.toList()
         ..sort((a, b) => a.semester.compareTo(b.semester));
@@ -45,6 +48,9 @@ class SupabaseService {
       _courses.values.toList()..sort((a, b) => a.code.compareTo(b.code));
   List<BaseTimetableEntry> get baseTimetableEntries =>
       _baseTimetable.values.toList();
+
+  List<CourseFaculty> facultyForCourse(String courseId) =>
+      List.unmodifiable(_courseFaculty[courseId] ?? const []);
 
   Cohort? cohortById(String? id) => id == null ? null : _cohorts[id];
   Room? roomById(String? id) => id == null ? null : _rooms[id];
@@ -160,6 +166,53 @@ class SupabaseService {
     );
   }
 
+  /// Public active cohorts for student self sign-up (`get_signup_cohorts`).
+  Future<List<SignupCohort>> getSignupCohorts() async {
+    final rows = await _client.rpc('get_signup_cohorts');
+    return (rows as List<dynamic>)
+        .map(
+          (row) => SignupCohort.fromJson(Map<String, dynamic>.from(row as Map)),
+        )
+        .toList();
+  }
+
+  /// Self sign-up for students (`signup_source: 'app'` triggers strict student-only profile creation).
+  Future<AuthResponse> signUpStudent({
+    required String email,
+    required String password,
+    required String fullName,
+    required String cohortId,
+    required String labBatch,
+  }) {
+    return _client.auth.signUp(
+      email: email.trim(),
+      password: password,
+      data: {
+        'signup_source': 'app',
+        'full_name': fullName.trim(),
+        'cohort_id': cohortId,
+        'lab_batch': labBatch,
+      },
+    );
+  }
+
+  /// Fallback onboarding RPC if an authenticated user has no `profiles` row yet.
+  Future<Map<String, dynamic>> completeStudentOnboarding({
+    required String fullName,
+    required String cohortId,
+    required String labBatch,
+  }) async {
+    final data = await _client.rpc(
+      'complete_student_onboarding',
+      params: {
+        'p_full_name': fullName.trim(),
+        'p_cohort_id': cohortId,
+        'p_lab_batch': labBatch,
+      },
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
   Future<void> signOut() async {
     clearCaches();
     await _client.auth.signOut();
@@ -171,7 +224,7 @@ class SupabaseService {
     final row = await _client
         .from('profiles')
         .select(
-          'id, full_name, email, role, cohort_id, lab_batch, faculty_type, faculty_code, created_at',
+          'id, full_name, email, role, cohort_id, lab_batch, faculty_type, faculty_code, is_active, created_at',
         )
         .eq('id', uid)
         .maybeSingle();
@@ -196,12 +249,16 @@ class SupabaseService {
     if (_referenceLoaded && !force) return;
 
     final results = await Future.wait([
-      _client.from('profile_directory').select('id, full_name, faculty_code'),
-      _client.from('cohorts').select('id, name, program, semester'),
+      _client
+          .from('profile_directory')
+          .select('id, full_name, faculty_code, is_active'),
+      _client
+          .from('cohorts')
+          .select('id, code, name, program, semester, is_active'),
       _client
           .from('rooms')
           .select('id, room_number, building, is_lab, capacity'),
-      _client.from('courses').select('id, code, name, is_elective'),
+      _client.from('courses').select('id, code, name, is_elective, is_active'),
       _client.from('course_cohorts').select('course_id, cohort_id'),
       _client
           .from('course_faculty')
@@ -547,6 +604,121 @@ class SupabaseService {
               AvailableSlot.fromJson(Map<String, dynamic>.from(row as Map)),
         )
         .toList();
+  }
+
+  /// 10. `admin_list_users` (Admin only).
+  Future<List<AdminUserEntry>> adminListUsers() async {
+    final rows = await _client.rpc('admin_list_users');
+    return (rows as List<dynamic>)
+        .map(
+          (row) =>
+              AdminUserEntry.fromJson(Map<String, dynamic>.from(row as Map)),
+        )
+        .toList();
+  }
+
+  /// 11. `admin_update_user_profile` (Admin only).
+  Future<Map<String, dynamic>> adminUpdateUserProfile({
+    required String userId,
+    String? role,
+    String? cohortId,
+    String? labBatch,
+    String? facultyCode,
+    String? fullName,
+    bool? isActive,
+    String? facultyType,
+  }) async {
+    final data = await _client.rpc(
+      'admin_update_user_profile',
+      params: {
+        'p_user_id': userId,
+        'p_role': role,
+        'p_cohort_id': cohortId,
+        'p_lab_batch': labBatch,
+        'p_faculty_code': facultyCode,
+        'p_full_name': fullName,
+        'p_is_active': isActive,
+        'p_faculty_type': facultyType,
+      },
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  /// 12. `admin_manage_cohort` (Admin only: `action` = `'create'` | `'update'`).
+  Future<Map<String, dynamic>> adminManageCohort({
+    required String action,
+    String? cohortId,
+    String? code,
+    String? name,
+    bool? isActive,
+    String? program,
+    int? semester,
+  }) async {
+    final data = await _client.rpc(
+      'admin_manage_cohort',
+      params: {
+        'p_action': action,
+        'p_cohort_id': cohortId,
+        'p_code': code,
+        'p_name': name,
+        'p_is_active': isActive,
+        'p_program': program,
+        'p_semester': semester,
+      },
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  /// 13. `reassign_course_faculty` (Admin only).
+  Future<Map<String, dynamic>> reassignCourseFaculty({
+    required String courseId,
+    required String oldFacultyId,
+    required String newFacultyId,
+    DateTime? effectiveFrom,
+    String? reason,
+  }) async {
+    final data = await _client.rpc(
+      'reassign_course_faculty',
+      params: {
+        'p_course_id': courseId,
+        'p_old_faculty_id': oldFacultyId,
+        'p_new_faculty_id': newFacultyId,
+        'p_effective_from': effectiveFrom != null
+            ? DateTimeUtils.toSqlDate(effectiveFrom)
+            : null,
+        'p_reason': (reason == null || reason.trim().isEmpty)
+            ? null
+            : reason.trim(),
+      },
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  /// 14. `import_semester_timetable` (Admin only: dry-run validation + atomic publish).
+  Future<TimetableImportResult> importSemesterTimetable({
+    required DateTime effectiveFrom,
+    DateTime? effectiveTo,
+    required List<Map<String, dynamic>> rows,
+    bool replaceExisting = true,
+    int generateDays = 21,
+    bool dryRun = true,
+  }) async {
+    final data = await _client.rpc(
+      'import_semester_timetable',
+      params: {
+        'p_effective_from': DateTimeUtils.toSqlDate(effectiveFrom),
+        'p_effective_to': effectiveTo != null
+            ? DateTimeUtils.toSqlDate(effectiveTo)
+            : null,
+        'p_rows': rows,
+        'p_replace_existing': replaceExisting,
+        'p_generate_days': generateDays,
+        'p_dry_run': dryRun,
+      },
+    );
+    return TimetableImportResult.fromJson(
+      Map<String, dynamic>.from(data as Map),
+    );
   }
 
   // ===========================================================================

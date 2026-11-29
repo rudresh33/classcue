@@ -58,6 +58,22 @@ class TimetableProvider extends ChangeNotifier {
   List<LectureSession> get upcoming48hNonRoutine =>
       List.unmodifiable(_upcoming48hNonRoutine);
 
+  /// Latest `updated_at` timestamp across currently loaded lecture sessions.
+  DateTime? get latestSessionUpdatedAt {
+    DateTime? latest;
+    for (final s in _todaySessions) {
+      if (latest == null || s.updatedAt.isAfter(latest)) {
+        latest = s.updatedAt;
+      }
+    }
+    for (final s in _weekSessions) {
+      if (latest == null || s.updatedAt.isAfter(latest)) {
+        latest = s.updatedAt;
+      }
+    }
+    return latest;
+  }
+
   /// Open slots eligible for the logged-in faculty to cover (`faculty_id != auth.uid()`).
   List<LectureSession> get openCoverageSlots {
     final uid = _profile?.id;

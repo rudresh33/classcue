@@ -2,15 +2,19 @@
 class Cohort {
   const Cohort({
     required this.id,
+    required this.code,
     required this.name,
     required this.program,
     required this.semester,
+    this.isActive = true,
   });
 
   final String id;
+  final String code;
   final String name;
   final String program;
   final int semester;
+  final bool isActive;
 
   String get shortLabel {
     if (name.contains('Sem ')) {
@@ -20,11 +24,14 @@ class Cohort {
   }
 
   factory Cohort.fromJson(Map<String, dynamic> json) {
+    final name = json['name'] as String;
     return Cohort(
       id: json['id'] as String,
-      name: json['name'] as String,
+      code: (json['code'] as String?) ?? name,
+      name: name,
       program: json['program'] as String,
       semester: (json['semester'] as num).toInt(),
+      isActive: json['is_active'] as bool? ?? true,
     );
   }
 }
@@ -65,12 +72,14 @@ class Course {
     required this.code,
     required this.name,
     required this.isElective,
+    this.isActive = true,
   });
 
   final String id;
   final String code;
   final String name;
   final bool isElective;
+  final bool isActive;
 
   factory Course.fromJson(Map<String, dynamic> json) {
     return Course(
@@ -78,6 +87,7 @@ class Course {
       code: json['code'] as String,
       name: json['name'] as String,
       isElective: json['is_elective'] as bool? ?? false,
+      isActive: json['is_active'] as bool? ?? true,
     );
   }
 }

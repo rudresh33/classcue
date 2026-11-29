@@ -9,6 +9,7 @@ class UserProfile {
     this.cohortId,
     this.facultyType,
     this.facultyCode,
+    this.isActive = true,
     this.createdAt,
   });
 
@@ -20,6 +21,7 @@ class UserProfile {
   final String labBatch; // 'ALL' | 'B1' | 'B2'
   final String? facultyType; // 'permanent' | 'visiting' | 'contributory'
   final String? facultyCode;
+  final bool isActive;
   final DateTime? createdAt;
 
   bool get isStudent => role == 'student';
@@ -58,6 +60,7 @@ class UserProfile {
       labBatch: labBatch,
       facultyType: facultyType,
       facultyCode: facultyCode,
+      isActive: isActive,
       createdAt: createdAt,
     );
   }
@@ -72,6 +75,7 @@ class UserProfile {
       labBatch: json['lab_batch'] as String,
       facultyType: json['faculty_type'] as String?,
       facultyCode: json['faculty_code'] as String?,
+      isActive: json['is_active'] as bool? ?? true,
       createdAt: json['created_at'] != null
           ? DateTime.parse(json['created_at'] as String)
           : null,
@@ -85,11 +89,13 @@ class FacultyDirectoryEntry {
     required this.id,
     required this.fullName,
     this.facultyCode,
+    this.isActive = true,
   });
 
   final String id;
   final String fullName;
   final String? facultyCode;
+  final bool isActive;
 
   String get displayLabel => facultyCode != null && facultyCode!.isNotEmpty
       ? '$fullName ($facultyCode)'
@@ -100,6 +106,7 @@ class FacultyDirectoryEntry {
       id: json['id'] as String,
       fullName: json['full_name'] as String,
       facultyCode: json['faculty_code'] as String?,
+      isActive: json['is_active'] as bool? ?? true,
     );
   }
 }

@@ -7,7 +7,10 @@ import '../../core/models/models.dart';
 import '../../core/services/supabase_service.dart';
 import '../../core/utils/date_time_utils.dart';
 
-/// Manages Supabase Auth state, current `UserProfile`, and reference metadata cache.
+enum SignUpOutcome { signedIn, confirmationRequired, failed }
+
+/// Manages Supabase Auth state, current `UserProfile`, student onboarding state,
+/// and reference metadata cache.
 class AuthProvider extends ChangeNotifier {
   AuthProvider(this._service) {
     _authSub = _service.client.auth.onAuthStateChange.listen(_onAuthChange);
@@ -18,12 +21,15 @@ class AuthProvider extends ChangeNotifier {
   StreamSubscription<AuthState>? _authSub;
 
   UserProfile? _profile;
+  bool _needsOnboarding = false;
   bool _isInitializing = true;
   bool _isBusy = false;
   String? _error;
 
   UserProfile? get profile => _profile;
   bool get isAuthenticated => _profile != null;
+  bool get needsOnboarding =>
+      _needsOnboarding && _service.currentAuthUser != null;
   bool get isInitializing => _isInitializing;
   bool get isBusy => _isBusy;
   String? get error => _error;
@@ -47,6 +53,7 @@ class AuthProvider extends ChangeNotifier {
   void _onAuthChange(AuthState state) {
     if (state.event == AuthChangeEvent.signedOut) {
       _profile = null;
+      _needsOnboarding = false;
       _service.clearCaches();
       notifyListeners();
     } else if (state.event == AuthChangeEvent.signedIn ||
@@ -60,13 +67,23 @@ class AuthProvider extends ChangeNotifier {
   Future<void> _loadAuthenticatedState() async {
     final profile = await _service.fetchCurrentProfile();
     if (profile == null) {
+      // Authenticated user exists in auth.users without a profile row yet -> route to onboarding
+      _profile = null;
+      _needsOnboarding = true;
+      _error = null;
+      return;
+    }
+    if (!profile.isActive) {
       await _service.signOut();
+      _profile = null;
+      _needsOnboarding = false;
       throw Exception(
-        'No ClassCue profile was found for this account. Contact the GBS programme admin.',
+        'Your ClassCue account has been deactivated. Contact the GBS Programme Admin.',
       );
     }
     await _service.loadReferenceData(force: true);
     _profile = profile;
+    _needsOnboarding = false;
     _error = null;
   }
 
@@ -76,6 +93,63 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       await _service.signInWithPassword(email: email, password: password);
+      await _loadAuthenticatedState();
+      return true;
+    } catch (e) {
+      _error = DateTimeUtils.prettifyError(e);
+      return false;
+    } finally {
+      _isBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<SignUpOutcome> signUpStudent({
+    required String email,
+    required String password,
+    required String fullName,
+    required String cohortId,
+    required String labBatch,
+  }) async {
+    _isBusy = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final response = await _service.signUpStudent(
+        email: email,
+        password: password,
+        fullName: fullName,
+        cohortId: cohortId,
+        labBatch: labBatch,
+      );
+      if (response.session != null) {
+        await _loadAuthenticatedState();
+        return SignUpOutcome.signedIn;
+      }
+      return SignUpOutcome.confirmationRequired;
+    } catch (e) {
+      _error = DateTimeUtils.prettifyError(e);
+      return SignUpOutcome.failed;
+    } finally {
+      _isBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> completeStudentOnboarding({
+    required String fullName,
+    required String cohortId,
+    required String labBatch,
+  }) async {
+    _isBusy = true;
+    _error = null;
+    notifyListeners();
+    try {
+      await _service.completeStudentOnboarding(
+        fullName: fullName,
+        cohortId: cohortId,
+        labBatch: labBatch,
+      );
       await _loadAuthenticatedState();
       return true;
     } catch (e) {
@@ -113,6 +187,7 @@ class AuthProvider extends ChangeNotifier {
     try {
       await _service.signOut();
       _profile = null;
+      _needsOnboarding = false;
       _error = null;
     } finally {
       _isBusy = false;

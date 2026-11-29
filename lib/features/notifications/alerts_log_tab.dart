@@ -13,7 +13,10 @@ enum _AlertsSection { notifications, changeLog }
 /// Alerts & Log Tab with segmented switch between Notifications (tap to mark read,
 /// "Mark all read" button) and filterable Timetable Change History audit trail.
 class AlertsLogTab extends StatefulWidget {
-  const AlertsLogTab({super.key});
+  const AlertsLogTab({super.key, this.openChangeLogTick = 0});
+
+  /// Incrementing this counter switches the tab directly to the Change Log segment.
+  final int openChangeLogTick;
 
   @override
   State<AlertsLogTab> createState() => _AlertsLogTabState();
@@ -22,6 +25,15 @@ class AlertsLogTab extends StatefulWidget {
 class _AlertsLogTabState extends State<AlertsLogTab> {
   _AlertsSection _section = _AlertsSection.notifications;
   String _historyFilter = 'all';
+
+  @override
+  void didUpdateWidget(covariant AlertsLogTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.openChangeLogTick != oldWidget.openChangeLogTick &&
+        widget.openChangeLogTick > 0) {
+      setState(() => _section = _AlertsSection.changeLog);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

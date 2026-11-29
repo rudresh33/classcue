@@ -3,11 +3,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/auth_provider.dart';
 import '../../features/auth/login_screen.dart';
+import '../../features/auth/onboarding_screen.dart';
 import '../../features/shell/role_shell_screen.dart';
 import '../widgets/mobile_shell_frame.dart';
 
 /// Creates the application `GoRouter` listening to `AuthProvider` for automatic
-/// sign-in/sign-out redirection and role-specific home routes.
+/// sign-in/sign-out, onboarding fallback, and role-specific home routes.
 GoRouter createAppRouter(AuthProvider authProvider) {
   String homePathForRole(String role) {
     switch (role) {
@@ -34,12 +35,19 @@ GoRouter createAppRouter(AuthProvider authProvider) {
         return loc == '/splash' ? null : '/splash';
       }
 
+      if (authProvider.needsOnboarding) {
+        return loc == '/onboarding' ? null : '/onboarding';
+      }
+
       if (!authProvider.isAuthenticated) {
         return loc == '/login' ? null : '/login';
       }
 
       final targetHome = homePathForRole(authProvider.profile!.role);
-      if (loc == '/login' || loc == '/splash' || loc != targetHome) {
+      if (loc == '/login' ||
+          loc == '/splash' ||
+          loc == '/onboarding' ||
+          loc != targetHome) {
         return targetHome;
       }
       return null;
@@ -63,6 +71,10 @@ GoRouter createAppRouter(AuthProvider authProvider) {
         ),
       ),
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: '/onboarding',
+        builder: (context, state) => const StudentOnboardingScreen(),
+      ),
       GoRoute(
         path: '/student',
         builder: (context, state) => const RoleShellScreen(roleKey: 'student'),
