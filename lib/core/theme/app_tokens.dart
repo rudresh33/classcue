@@ -167,6 +167,8 @@ class AppTokens {
   static const double dayPillPopScale = 1.04;
   static const double avatarLg = 48;
   static const double avatarMd = 36;
+  static const double hubIconCircleSize = 44;
+  static const double progressBarHeight = 5;
   static const double footerEmblemSize = 20;
   static const double fabClearance = 84;
 

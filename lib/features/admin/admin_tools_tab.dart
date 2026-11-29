@@ -1,9 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/models.dart';
 import '../../core/services/supabase_service.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_motion.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/widgets.dart';
 import '../auth/auth_provider.dart';
@@ -12,13 +14,24 @@ import '../timetable/timetable_provider.dart';
 import 'admin_rollover_section.dart';
 import 'admin_user_cohort_sheets.dart';
 
-enum _AdminSection { rollover, faculty, users, maintenance }
+enum _AdminTool { rollover, faculty, users, health }
 
-/// Admin Reusability Suite with 4-segment switcher:
-/// - `Rollover`: Guided 3-Step Semester Timetable Rollover (Visual Builder + CSV)
-/// - `Faculty`: Assign TBA & Mid-Term Faculty Reassignment (`reassign_course_faculty`)
-/// - `Users`: Searchable User Directory + Cohort Management/Promotion
-/// - `Maintenance`: Server-side exact counts (`admin_overview_counts`), Session Generator & Stale Polls
+enum _UsersSubTab { accounts, cohorts }
+
+class _OldFacultyOption {
+  const _OldFacultyOption({required this.key, required this.label});
+  final String key;
+  final String label;
+}
+
+/// Admin Action Hub & Tool Suite (Section 10):
+/// - Four tactile editorial KCards opening each tool in place (slide + fade)
+///   with a "← Admin tools" back chip and `PopScope` system-back handling.
+/// - Publish or update timetable (`AdminRolloverSection`)
+/// - Assign faculty (`reassign_course_faculty` w/ TBA & Audit D1/D5)
+/// - Users & roles (sticky search, borderless rows, Cohorts management)
+/// - System health (natural-height 2x2 Fraunces stat cards, Session Generator,
+///   Expire Stale Polls confirmed via `showKSheet`).
 class AdminToolsTab extends StatefulWidget {
   const AdminToolsTab({super.key});
 
@@ -29,7 +42,8 @@ class AdminToolsTab extends StatefulWidget {
 class _AdminToolsTabState extends State<AdminToolsTab> {
   static const String _tbaFacultyKey = '__TBA__';
 
-  _AdminSection _section = _AdminSection.rollover;
+  _AdminTool? _activeTool;
+  _UsersSubTab _usersSubTab = _UsersSubTab.accounts;
 
   // --- Faculty Reassignment & TBA Assignment state ---
   String? _reassignCourseId;
@@ -46,7 +60,7 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
   String? _usersError;
   final _userSearchCtrl = TextEditingController();
 
-  // --- Maintenance state ---
+  // --- System Health state ---
   late DateTime _startDate;
   late DateTime _endDate;
   AdminOverviewCounts? _counts;
@@ -62,7 +76,7 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
     final today = DateTimeUtils.todayIst();
     _reassignEffFrom = today;
     _startDate = DateTimeUtils.mondayOfWeek(today);
-    _endDate = _startDate.add(const Duration(days: 20));
+    _endDate = _startDate.add(AppMotion.twentyDays);
     _userSearchCtrl.addListener(() => setState(() {}));
 
     _syncReassignSelection();
@@ -74,6 +88,37 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
     _reassignReasonCtrl.dispose();
     _userSearchCtrl.dispose();
     super.dispose();
+  }
+
+  void _openTool(_AdminTool tool) {
+    HapticFeedback.selectionClick();
+    setState(() => _activeTool = tool);
+    if (tool == _AdminTool.faculty) {
+      _syncReassignSelection(notify: true);
+    } else if (tool == _AdminTool.users && _users.isEmpty) {
+      _loadUsers();
+    } else if (tool == _AdminTool.health && _counts == null) {
+      _loadCounts();
+    }
+  }
+
+  void _backToHub() {
+    if (_activeTool == null) return;
+    HapticFeedback.selectionClick();
+    setState(() => _activeTool = null);
+  }
+
+  String _toolTitle(_AdminTool tool) {
+    switch (tool) {
+      case _AdminTool.rollover:
+        return 'Publish or update timetable';
+      case _AdminTool.faculty:
+        return 'Assign faculty';
+      case _AdminTool.users:
+        return 'Users & roles';
+      case _AdminTool.health:
+        return 'System health';
+    }
   }
 
   bool _courseHasTbaSlots(String courseId) {
@@ -100,7 +145,6 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
 
     if (_reassignCourseId == null ||
         !courses.any((c) => c.id == _reassignCourseId)) {
-      // Prefer a course with TBA slots first so admins immediately spot unassigned courses
       final tbaCourse = courses.where((c) => _courseHasTbaSlots(c.id)).toList();
       _reassignCourseId = tbaCourse.isNotEmpty
           ? tbaCourse.first.id
@@ -220,12 +264,9 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
       _reassignReasonCtrl.clear();
       _syncReassignSelection();
       setState(() => _reassigning = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${isTbaAssignment ? 'Assigned' : 'Reassigned'} ${res['course_code'] ?? course?.code}: ${res['updated_base_slots']} weekly slot(s) and ${res['updated_sessions']} future session(s) updated.',
-          ),
-        ),
+      showKSnack(
+        context,
+        '${isTbaAssignment ? 'Assigned' : 'Reassigned'} ${res['course_code'] ?? course?.code}: ${res['updated_base_slots']} weekly slot(s) and ${res['updated_sessions']} future session(s) updated.',
       );
     } catch (e) {
       if (!mounted) return;
@@ -234,8 +275,7 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
         _reassigning = false;
         _reassignError = errMsg;
       });
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(errMsg)));
+      showKSnack(context, errMsg, isError: true);
     }
   }
 
@@ -272,9 +312,7 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _loadingCounts = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(DateTimeUtils.prettifyError(e))));
+      showKSnack(context, DateTimeUtils.prettifyError(e), isError: true);
     }
   }
 
@@ -282,20 +320,18 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
     final today = DateTimeUtils.todayIst();
     final range = await showDateRangePicker(
       context: context,
-      firstDate: today.subtract(const Duration(days: 30)),
-      lastDate: today.add(const Duration(days: 180)),
+      firstDate: today.subtract(AppMotion.thirtyDays),
+      lastDate: today.add(AppMotion.sixMonths),
       initialDateRange: DateTimeRange(start: _startDate, end: _endDate),
       helpText: 'Select date range (max 90 days)',
     );
     if (range != null) {
       if (range.duration.inDays > 90) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Range cannot exceed 90 days in a single generate_lecture_sessions call.',
-            ),
-          ),
+        showKSnack(
+          context,
+          'Range cannot exceed 90 days in a single generate_lecture_sessions call.',
+          isError: true,
         );
         return;
       }
@@ -334,26 +370,61 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
         context.read<TimetableProvider>().refreshAll(silent: true),
       ]);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            inserted == 0
-                ? 'All sessions in this range were already materialized (0 inserted).'
-                : 'Generated $inserted new dated lecture sessions.',
-          ),
-        ),
+      showKSnack(
+        context,
+        inserted == 0
+            ? 'All sessions in this range were already materialized (0 inserted).'
+            : 'Generated $inserted new dated lecture sessions.',
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(DateTimeUtils.prettifyError(e))));
+      showKSnack(context, DateTimeUtils.prettifyError(e), isError: true);
     } finally {
       if (mounted) setState(() => _generating = false);
     }
   }
 
   Future<void> _expireStalePolls() async {
+    final staleCount = _counts?.stalePolls ?? 0;
+    final confirmed = await showKSheet<bool>(
+      context: context,
+      title: 'Expire Stale Polls?',
+      maxHeightFactor: 0.55,
+      builder: (sheetCtx) {
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              staleCount > 0
+                  ? '$staleCount open poll(s) closed more than 48 hours ago without faculty confirmation. Expiring them marks each as Cancelled (Fallback).'
+                  : 'Closes any open polls whose voting deadline passed more than 48 hours ago as Cancelled (Fallback).',
+              style: AppTokens.meta,
+            ),
+            const SizedBox(height: AppTokens.s20),
+            Row(
+              children: [
+                Expanded(
+                  child: KButton.secondary(
+                    label: 'Cancel',
+                    onPressed: () => Navigator.of(sheetCtx).pop(false),
+                  ),
+                ),
+                const SizedBox(width: AppTokens.s12),
+                Expanded(
+                  child: KButton.primary(
+                    label: 'Expire stale polls',
+                    onPressed: () => Navigator.of(sheetCtx).pop(true),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+
     setState(() => _expiring = true);
     try {
       final closed = await _service.expireStalePolls();
@@ -363,20 +434,15 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
         context.read<PollsProvider>().refreshAll(silent: true),
       ]);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            closed == 0
-                ? 'No stale polls (>48h past close) found.'
-                : 'Closed $closed stale poll(s) as Cancelled (Fallback).',
-          ),
-        ),
+      showKSnack(
+        context,
+        closed == 0
+            ? 'No stale polls (>48h past close) found.'
+            : 'Closed $closed stale poll(s) as Cancelled (Fallback).',
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(DateTimeUtils.prettifyError(e))));
+      showKSnack(context, DateTimeUtils.prettifyError(e), isError: true);
     } finally {
       if (mounted) setState(() => _expiring = false);
     }
@@ -384,111 +450,232 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
 
   @override
   Widget build(BuildContext context) {
-    return RefreshIndicator(
-      onRefresh: () async {
-        await _service.loadReferenceData(force: true);
-        _syncReassignSelection();
-        if (_section == _AdminSection.users) {
-          await _loadUsers();
-        } else if (_section == _AdminSection.maintenance) {
-          await _loadCounts();
-        }
-        if (mounted) setState(() {});
-      },
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-        children: [
-          SegmentedButton<_AdminSection>(
-            segments: const [
-              ButtonSegment(
-                value: _AdminSection.rollover,
-                label: Text(
-                  'Rollover',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5),
-                ),
-              ),
-              ButtonSegment(
-                value: _AdminSection.faculty,
-                label: Text(
-                  'Faculty',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5),
-                ),
-              ),
-              ButtonSegment(
-                value: _AdminSection.users,
-                label: Text(
-                  'Users',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5),
-                ),
-              ),
-              ButtonSegment(
-                value: _AdminSection.maintenance,
-                label: Text(
-                  'Maint.',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5),
-                ),
-              ),
-            ],
-            selected: {_section},
-            showSelectedIcon: false,
-            style: const ButtonStyle(
-              visualDensity: VisualDensity.compact,
-              padding: WidgetStatePropertyAll(
-                EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-              ),
-            ),
-            onSelectionChanged: (sel) {
-              final next = sel.first;
-              setState(() => _section = next);
-              if (next == _AdminSection.faculty) {
-                _syncReassignSelection(notify: true);
-              } else if (next == _AdminSection.users && _users.isEmpty) {
-                _loadUsers();
-              } else if (next == _AdminSection.maintenance && _counts == null) {
-                _loadCounts();
-              }
-            },
-          ),
-          const SizedBox(height: 14),
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final enteringTool = _activeTool != null;
 
-          if (_section == _AdminSection.rollover)
-            AdminRolloverSection(
-              onPublished: () async {
-                _syncReassignSelection(notify: true);
-                if (!mounted) return;
-                await Future.wait([
-                  context.read<TimetableProvider>().refreshAll(silent: true),
-                  _loadCounts(),
-                ]);
-              },
-            )
-          else if (_section == _AdminSection.faculty)
-            ..._buildFacultyReassignSection()
-          else if (_section == _AdminSection.users)
-            ..._buildUsersAndCohortsSection()
-          else
-            ..._buildMaintenanceSection(),
-        ],
+    return PopScope(
+      canPop: _activeTool == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _activeTool != null) {
+          _backToHub();
+        }
+      },
+      child: RefreshIndicator(
+        color: AppTokens.goldDeep,
+        backgroundColor: AppTokens.surface,
+        onRefresh: () async {
+          await _service.loadReferenceData(force: true);
+          _syncReassignSelection();
+          if (_activeTool == _AdminTool.users) {
+            await _loadUsers();
+          } else {
+            await _loadCounts();
+          }
+          if (mounted) setState(() {});
+        },
+        child: AnimatedSwitcher(
+          duration: AppMotion.duration(context, AppMotion.emphasized),
+          reverseDuration: AppMotion.duration(context, AppMotion.exit),
+          switchInCurve: AppMotion.emphasizedCurve,
+          switchOutCurve: AppMotion.exitCurve,
+          transitionBuilder: (child, animation) {
+            if (AppMotion.isReduced(context)) return child;
+            final isTarget = child.key == ValueKey(_activeTool);
+            final dir = (enteringTool == isTarget) ? 1.0 : -1.0;
+            return FadeTransition(
+              opacity: animation,
+              child: AnimatedBuilder(
+                animation: animation,
+                builder: (context, inner) {
+                  return Transform.translate(
+                    offset: Offset(
+                      dir * AppMotion.daySlidePx * (1 - animation.value),
+                      0,
+                    ),
+                    child: inner,
+                  );
+                },
+                child: child,
+              ),
+            );
+          },
+          child: KeyedSubtree(
+            key: ValueKey(_activeTool),
+            child: _activeTool == null
+                ? _buildActionHub(bottomInset)
+                : _buildToolDetail(_activeTool!, bottomInset),
+          ),
+        ),
       ),
     );
   }
 
   // ===========================================================================
-  // 2. FACULTY (ASSIGN TBA & MID-TERM REASSIGNMENT)
+  // ACTION HUB
+  // ===========================================================================
+  Widget _buildActionHub(double bottomInset) {
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        AppTokens.screenPadding,
+        AppTokens.s16,
+        AppTokens.screenPadding,
+        bottomInset + AppTokens.s16,
+      ),
+      children: [
+        const Text('Admin tools', style: AppTokens.title),
+        const SizedBox(height: AppTokens.s4),
+        const Text(
+          'Manage semester timetables, faculty assignments, accounts, and database health.',
+          style: AppTokens.meta,
+        ),
+        const SizedBox(height: AppTokens.s20),
+        StaggerScope(
+          child: Column(
+            children: [
+              StaggerIn(
+                index: 0,
+                child: _HubActionCard(
+                  icon: Icons.upload_file_rounded,
+                  title: 'Publish or update timetable',
+                  subtitle:
+                      'Roll a semester schedule out to one or more cohorts.',
+                  onTap: () => _openTool(_AdminTool.rollover),
+                ),
+              ),
+              const SizedBox(height: AppTokens.s12),
+              StaggerIn(
+                index: 1,
+                child: _HubActionCard(
+                  icon: Icons.swap_horiz_rounded,
+                  title: 'Assign faculty',
+                  subtitle:
+                      'Fill TBA slots or hand a course to another instructor.',
+                  onTap: () => _openTool(_AdminTool.faculty),
+                ),
+              ),
+              const SizedBox(height: AppTokens.s12),
+              StaggerIn(
+                index: 2,
+                child: _HubActionCard(
+                  icon: Icons.people_outline_rounded,
+                  title: 'Users & roles',
+                  subtitle: 'Search accounts and see who has which role.',
+                  onTap: () => _openTool(_AdminTool.users),
+                ),
+              ),
+              const SizedBox(height: AppTokens.s12),
+              StaggerIn(
+                index: 3,
+                child: _HubActionCard(
+                  icon: Icons.monitor_heart_outlined,
+                  title: 'System health',
+                  subtitle: 'Generate sessions, expire stale polls, check database totals.',
+                  onTap: () => _openTool(_AdminTool.health),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildToolDetail(_AdminTool tool, double bottomInset) {
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        AppTokens.screenPadding,
+        AppTokens.s12,
+        AppTokens.screenPadding,
+        bottomInset + AppTokens.s24,
+      ),
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Semantics(
+            button: true,
+            label: 'Back to Admin tools',
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: _backToHub,
+                customBorder: const StadiumBorder(),
+                splashColor: AppTokens.splashGold,
+                highlightColor: Colors.transparent,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: AppTokens.touchMin,
+                  ),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppTokens.s12,
+                        vertical: AppTokens.s8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTokens.stone,
+                        borderRadius: BorderRadius.circular(AppTokens.rStadium),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.arrow_back_rounded,
+                            size: 16,
+                            color: AppTokens.ink,
+                          ),
+                          SizedBox(width: AppTokens.s6),
+                          Text('Admin tools', style: AppTokens.label),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: AppTokens.s8),
+        Text(_toolTitle(tool), style: AppTokens.title),
+        const SizedBox(height: AppTokens.s16),
+
+        if (tool == _AdminTool.rollover)
+          AdminRolloverSection(
+            onPublished: () async {
+              _syncReassignSelection(notify: true);
+              if (!mounted) return;
+              await Future.wait([
+                context.read<TimetableProvider>().refreshAll(silent: true),
+                _loadCounts(),
+              ]);
+            },
+          )
+        else if (tool == _AdminTool.faculty)
+          ..._buildFacultyReassignSection()
+        else if (tool == _AdminTool.users)
+          ..._buildUsersAndCohortsSection()
+        else
+          ..._buildSystemHealthSection(),
+      ],
+    );
+  }
+
+  // ===========================================================================
+  // 2. ASSIGN FACULTY (TBA & MID-TERM REASSIGNMENT)
   // ===========================================================================
   List<Widget> _buildFacultyReassignSection() {
     _syncReassignSelection();
     final today = DateTimeUtils.todayIst();
     final courses = _service.courses;
     final selectedCourseId = _reassignCourseId;
+    Course? selectedCourseObj;
+    for (final c in courses) {
+      if (c.id == selectedCourseId) {
+        selectedCourseObj = c;
+        break;
+      }
+    }
+
     final assignedList = selectedCourseId != null
         ? _service.facultyForCourse(selectedCourseId)
         : const <CourseFaculty>[];
@@ -497,266 +684,212 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
         (_courseHasTbaSlots(selectedCourseId) || assignedList.isEmpty);
     final isTbaMode = _reassignOldFacultyId == _tbaFacultyKey;
 
-    final oldOptions = <DropdownMenuItem<String>>[
+    final oldOptions = <_OldFacultyOption>[
       if (hasTbaOption)
-        const DropdownMenuItem(
-          value: _tbaFacultyKey,
-          child: Text('TBA — Unassigned slots / course'),
+        const _OldFacultyOption(
+          key: _tbaFacultyKey,
+          label: 'TBA — Unassigned slots / course',
         ),
       ...assignedList.map((cf) {
         final f = _service.facultyById(cf.facultyId);
-        return DropdownMenuItem(
-          value: cf.facultyId,
-          child: Text(
-            f?.displayLabel ?? cf.facultyId,
-            overflow: TextOverflow.ellipsis,
-          ),
+        return _OldFacultyOption(
+          key: cf.facultyId,
+          label: f?.displayLabel ?? cf.facultyId,
         );
       }),
     ];
 
+    _OldFacultyOption? selectedOldOpt;
+    for (final opt in oldOptions) {
+      if (opt.key == _reassignOldFacultyId) {
+        selectedOldOpt = opt;
+        break;
+      }
+    }
+
     final candidateFaculty = _service.activeFaculty
         .where((f) => isTbaMode || f.id != _reassignOldFacultyId)
         .toList();
+    FacultyDirectoryEntry? selectedNewFac;
+    for (final f in candidateFaculty) {
+      if (f.id == _reassignNewFacultyId) {
+        selectedNewFac = f;
+        break;
+      }
+    }
+
     final isFutureHandover = !isTbaMode && _reassignEffFrom.isAfter(today);
 
     return [
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(15),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Row(
-                children: [
-                  Icon(
-                    Icons.swap_horiz_rounded,
-                    color: AppTheme.champagneGoldDark,
-                    size: 20,
-                  ),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Assign TBA & Reassign Course Faculty',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.inkPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Assign an instructor to TBA slots or hand over an existing course and its future dated sessions without losing past history.',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppTheme.inkMuted,
-                  height: 1.35,
-                ),
-              ),
-              const SizedBox(height: 14),
+      KCard(
+        padding: const EdgeInsets.all(AppTokens.s20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Assign an instructor to TBA slots or hand over an existing course and its future dated sessions without losing past history.',
+              style: AppTokens.meta,
+            ),
+            const SizedBox(height: AppTokens.s16),
 
-              DropdownButtonFormField<String>(
-                key: ValueKey('reassign_course_$selectedCourseId'),
-                initialValue: selectedCourseId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Course',
-                  prefixIcon: Icon(Icons.book_outlined),
+            KSelectField<Course>(
+              label: 'Course',
+              sheetTitle: 'Select Course',
+              items: courses,
+              value: selectedCourseObj,
+              prefixIcon: const Icon(
+                Icons.book_outlined,
+                size: 20,
+                color: AppTokens.inkSoft,
+              ),
+              itemLabel: (c) =>
+                  '${c.code} · ${c.name}${_courseHasTbaSlots(c.id) ? ' [TBA]' : ''}',
+              itemSubtitle: (c) => c.code,
+              onChanged: (course) {
+                if (course != null) _selectCourseForReassign(course.id);
+              },
+            ),
+            const SizedBox(height: AppTokens.s16),
+
+            if (oldOptions.isNotEmpty) ...[
+              KSelectField<_OldFacultyOption>(
+                label: 'Current Faculty / TBA',
+                sheetTitle: 'Select Current Faculty or TBA',
+                items: oldOptions,
+                value: selectedOldOpt,
+                prefixIcon: const Icon(
+                  Icons.person_outline_rounded,
+                  size: 20,
+                  color: AppTokens.inkSoft,
                 ),
-                items: courses.map((c) {
-                  final tba = _courseHasTbaSlots(c.id);
-                  return DropdownMenuItem(
-                    value: c.id,
-                    child: Text(
-                      '${c.code} · ${c.name}${tba ? ' [TBA]' : ''}',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  );
-                }).toList(),
-                onChanged: (id) {
-                  if (id != null) _selectCourseForReassign(id);
+                itemLabel: (opt) => opt.label,
+                onChanged: (opt) {
+                  if (opt == null) return;
+                  final id = opt.key;
+                  final exclude = id == _tbaFacultyKey ? null : id;
+                  final nextCands = _service.activeFaculty
+                      .where((f) => f.id != exclude)
+                      .toList();
+                  setState(() {
+                    _reassignOldFacultyId = id;
+                    _reassignError = null;
+                    if (_reassignNewFacultyId == exclude ||
+                        !nextCands.any((f) => f.id == _reassignNewFacultyId)) {
+                      _reassignNewFacultyId = nextCands.isNotEmpty
+                          ? nextCands.first.id
+                          : null;
+                    }
+                  });
                 },
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppTokens.s16),
+            ],
 
-              if (oldOptions.isNotEmpty)
-                DropdownButtonFormField<String>(
-                  key: ValueKey('reassign_old_$_reassignOldFacultyId'),
-                  initialValue:
-                      oldOptions.any(
-                        (item) => item.value == _reassignOldFacultyId,
-                      )
-                      ? _reassignOldFacultyId
-                      : null,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Current Faculty / TBA',
-                    prefixIcon: Icon(Icons.person_outline_rounded),
-                  ),
-                  items: oldOptions,
-                  onChanged: (id) {
-                    if (id == null) return;
-                    final exclude = id == _tbaFacultyKey ? null : id;
-                    final nextCands = _service.activeFaculty
-                        .where((f) => f.id != exclude)
-                        .toList();
-                    setState(() {
-                      _reassignOldFacultyId = id;
-                      _reassignError = null;
-                      if (_reassignNewFacultyId == exclude ||
-                          !nextCands.any(
-                            (f) => f.id == _reassignNewFacultyId,
-                          )) {
-                        _reassignNewFacultyId = nextCands.isNotEmpty
-                            ? nextCands.first.id
-                            : null;
-                      }
-                    });
-                  },
-                ),
-              const SizedBox(height: 12),
-
-              DropdownButtonFormField<String>(
-                key: ValueKey('reassign_new_$_reassignNewFacultyId'),
-                initialValue:
-                    candidateFaculty.any((f) => f.id == _reassignNewFacultyId)
-                    ? _reassignNewFacultyId
-                    : null,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'New Active Faculty',
-                  prefixIcon: Icon(Icons.person_add_alt_1_outlined),
-                ),
-                items: candidateFaculty
-                    .map(
-                      (f) => DropdownMenuItem(
-                        value: f.id,
-                        child: Text(
-                          f.displayLabel,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (v) => setState(() {
-                  _reassignNewFacultyId = v;
-                  _reassignError = null;
-                }),
+            KSelectField<FacultyDirectoryEntry>(
+              label: 'New Active Faculty',
+              sheetTitle: 'Select Incoming Faculty',
+              items: candidateFaculty,
+              value: selectedNewFac,
+              prefixIcon: const Icon(
+                Icons.person_add_alt_1_outlined,
+                size: 20,
+                color: AppTokens.inkSoft,
               ),
-              const SizedBox(height: 12),
+              itemLabel: (f) => f.displayLabel,
+              itemSubtitle: (f) => f.facultyCode,
+              onChanged: (f) => setState(() {
+                _reassignNewFacultyId = f?.id;
+                _reassignError = null;
+              }),
+            ),
+            const SizedBox(height: AppTokens.s16),
 
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: _reassignEffFrom.isBefore(today)
-                        ? today
-                        : _reassignEffFrom,
-                    firstDate: today,
-                    lastDate: today.add(const Duration(days: 180)),
-                  );
-                  if (picked != null) {
-                    setState(() {
-                      _reassignEffFrom = picked;
-                      _reassignError = null;
-                    });
-                  }
-                },
-                icon: const Icon(Icons.calendar_today_rounded, size: 16),
-                label: Text(
-                  'Effective From: ${DateTimeUtils.formatCampusDateFull(_reassignEffFrom)}',
+            _AdminDateTrigger(
+              label: 'Effective From',
+              valueText: DateTimeUtils.formatCampusDateFull(_reassignEffFrom),
+              onTap: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: _reassignEffFrom.isBefore(today)
+                      ? today
+                      : _reassignEffFrom,
+                  firstDate: today,
+                  lastDate: today.add(AppMotion.sixMonths),
+                );
+                if (picked != null) {
+                  setState(() {
+                    _reassignEffFrom = picked;
+                    _reassignError = null;
+                  });
+                }
+              },
+            ),
+
+            if (isFutureHandover) ...[
+              const SizedBox(height: AppTokens.s12),
+              Container(
+                padding: const EdgeInsets.all(AppTokens.s12),
+                decoration: BoxDecoration(
+                  color: AppTokens.goldWash,
+                  borderRadius: BorderRadius.circular(AppTokens.rInput),
                 ),
-              ),
-
-              if (isFutureHandover) ...[
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppTheme.champagneGoldSoft,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppTheme.champagneGoldBorder),
-                  ),
-                  child: const Text(
-                    'Future handover: outgoing faculty will remain attached to this course (non-primary) until the handover date so their current lectures remain manageable.',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: AppTheme.inkPrimary,
-                      height: 1.35,
-                    ),
-                  ),
-                ),
-              ],
-
-              const SizedBox(height: 12),
-              TextField(
-                controller: _reassignReasonCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Reason / Handover Note (optional)',
-                  hintText: 'e.g., Visiting faculty confirmed for Module 3',
-                ),
-              ),
-
-              if (_reassignError != null) ...[
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppTheme.cancelledStyle.background,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppTheme.cancelledStyle.border),
-                  ),
-                  child: Text(
-                    _reassignError!,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppTheme.cancelledStyle.foreground,
-                    ),
-                  ),
-                ),
-              ],
-
-              const SizedBox(height: 14),
-              FilledButton.icon(
-                onPressed:
-                    (_reassigning ||
-                        selectedCourseId == null ||
-                        _reassignOldFacultyId == null ||
-                        _reassignNewFacultyId == null)
-                    ? null
-                    : _submitFacultyReassignment,
-                icon: _reassigning
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Icon(
-                        isTbaMode
-                            ? Icons.person_add_alt_1_rounded
-                            : Icons.swap_horiz_rounded,
-                        size: 18,
-                      ),
-                label: Text(
-                  isTbaMode ? 'Assign Faculty to TBA' : 'Reassign Faculty',
+                child: Text(
+                  'Future handover: outgoing faculty will remain attached to this course (non-primary) until the handover date so their current lectures remain manageable.',
+                  style: AppTokens.caption.copyWith(color: AppTokens.ink),
                 ),
               ),
             ],
-          ),
+
+            const SizedBox(height: AppTokens.s16),
+            KField(
+              controller: _reassignReasonCtrl,
+              label: 'Reason / Handover Note (optional)',
+              hintText: 'e.g., Visiting faculty confirmed for Module 3',
+              maxLines: 2,
+              textInputAction: TextInputAction.done,
+            ),
+
+            if (_reassignError != null) ...[
+              const SizedBox(height: AppTokens.s12),
+              Container(
+                padding: const EdgeInsets.all(AppTokens.s12),
+                decoration: BoxDecoration(
+                  color: AppTokens.dangerWash,
+                  borderRadius: BorderRadius.circular(AppTokens.rInput),
+                ),
+                child: Text(
+                  _reassignError!,
+                  style: AppTokens.caption.copyWith(
+                    color: AppTokens.danger,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+
+            const SizedBox(height: AppTokens.s20),
+            KButton.primary(
+              icon: isTbaMode
+                  ? Icons.person_add_alt_1_rounded
+                  : Icons.swap_horiz_rounded,
+              label: isTbaMode ? 'Assign Faculty to TBA' : 'Reassign Faculty',
+              loading: _reassigning,
+              onPressed:
+                  (_reassigning ||
+                      selectedCourseId == null ||
+                      _reassignOldFacultyId == null ||
+                      _reassignNewFacultyId == null)
+                  ? null
+                  : _submitFacultyReassignment,
+            ),
+          ],
         ),
       ),
     ];
   }
 
   // ===========================================================================
-  // 3. USERS & COHORTS
+  // 3. USERS & ROLES (+ COHORTS)
   // ===========================================================================
   List<Widget> _buildUsersAndCohortsSection() {
     final query = _userSearchCtrl.text.trim().toLowerCase();
@@ -773,528 +906,602 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
     final cohorts = _service.cohorts;
 
     return [
-      Row(
-        children: [
-          Text(
-            'Users (${_users.length})',
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: AppTheme.inkPrimary,
-            ),
+      KSegmented<_UsersSubTab>(
+        options: [
+          KSegmentOption(
+            value: _UsersSubTab.accounts,
+            label: 'Accounts (${_users.length})',
           ),
-          const Spacer(),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            tooltip: 'Refresh users',
-            onPressed: _loadUsers,
-            icon: const Icon(Icons.refresh_rounded, size: 19),
+          KSegmentOption(
+            value: _UsersSubTab.cohorts,
+            label: 'Cohorts (${cohorts.length})',
           ),
         ],
+        value: _usersSubTab,
+        onChanged: (next) => setState(() => _usersSubTab = next),
       ),
-      const SizedBox(height: 8),
-      TextField(
-        controller: _userSearchCtrl,
-        decoration: InputDecoration(
-          hintText: 'Search by name, email, role, code...',
-          prefixIcon: const Icon(Icons.search_rounded, size: 20),
-          isDense: true,
+      const SizedBox(height: AppTokens.s16),
+
+      if (_usersSubTab == _UsersSubTab.accounts) ...[
+        KField(
+          controller: _userSearchCtrl,
+          hintText: 'Search by name, email, role, code…',
+          textInputAction: TextInputAction.search,
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            size: 20,
+            color: AppTokens.inkSoft,
+          ),
           suffixIcon: query.isNotEmpty
               ? IconButton(
+                  tooltip: 'Clear search',
                   onPressed: () => _userSearchCtrl.clear(),
-                  icon: const Icon(Icons.close_rounded, size: 18),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: AppTokens.inkSoft,
+                  ),
                 )
               : null,
         ),
-      ),
-      const SizedBox(height: 10),
+        const SizedBox(height: AppTokens.s16),
 
-      if (_loadingUsers && _users.isEmpty)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 28),
-          child: Center(child: CircularProgressIndicator()),
-        )
-      else if (_usersError != null)
-        EmptyStateView(
-          icon: Icons.error_outline_rounded,
-          title: 'Could not load users',
-          subtitle: _usersError!,
-          action: FilledButton(
-            onPressed: _loadUsers,
-            child: const Text('Retry'),
-          ),
-        )
-      else if (filteredUsers.isEmpty)
-        const EmptyStateView(
-          icon: Icons.person_search_rounded,
-          title: 'No matching users',
-          subtitle: 'Try a different search term or pull down to refresh.',
-        )
-      else
-        ...filteredUsers.map((u) {
-          final facultyMeta = [
-            if (u.facultyCode != null && u.facultyCode!.isNotEmpty)
-              'Code: ${u.facultyCode}',
-            if (u.facultyType != null && u.facultyType!.isNotEmpty)
-              u.facultyType!,
-          ].join(' · ');
-
-          final scopeMeta = u.role == 'faculty'
-              ? (facultyMeta.isNotEmpty ? facultyMeta : 'Faculty')
-              : u.role == 'student'
-              ? '${u.cohortCode ?? u.cohortName ?? 'No Cohort'} · ${u.labBatch}'
-              : u.role == 'cr'
-              ? (u.cohortCode ?? u.cohortName ?? 'No Cohort')
-              : 'Full Campus';
-
-          return Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
-              dense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 6,
-              ),
-              title: Text(
-                u.fullName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: u.isActive ? AppTheme.inkPrimary : AppTheme.inkMuted,
-                ),
-              ),
-              subtitle: Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${u.email} · $scopeMeta',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppTheme.inkMuted,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Wrap(
-                      spacing: 5,
-                      runSpacing: 4,
-                      children: [
-                        InfoPill(label: u.roleDisplayLabel),
-                        if (!u.isActive)
-                          InfoPill(
-                            label: 'Inactive',
-                            foreground: AppTheme.cancelledStyle.foreground,
-                            background: AppTheme.cancelledStyle.background,
-                            border: AppTheme.cancelledStyle.border,
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              trailing: const Icon(Icons.chevron_right_rounded, size: 20),
-              onTap: () async {
-                final updated = await AdminEditUserSheet.show(context, u);
-                if (updated && mounted) {
-                  await _service.loadReferenceData(force: true);
-                  await _loadUsers();
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Updated ${u.fullName}.')),
-                  );
-                }
-              },
-            ),
-          );
-        }),
-
-      const SizedBox(height: 18),
-      const Divider(),
-      const SizedBox(height: 14),
-
-      Row(
-        children: [
-          Text(
-            'Cohorts (${cohorts.length})',
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: AppTheme.inkPrimary,
-            ),
-          ),
-          const Spacer(),
-          FilledButton.tonalIcon(
-            onPressed: () async {
-              final created = await AdminCohortDialog.show(context);
-              if (created && mounted) {
-                await _service.loadReferenceData(force: true);
-                setState(() {});
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('New cohort created.')),
-                );
-              }
-            },
-            icon: const Icon(Icons.add_rounded, size: 17),
-            label: const Text('New Cohort'),
-          ),
-        ],
-      ),
-      const SizedBox(height: 8),
-
-      ...cohorts.map(
-        (c) => Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+        if (_loadingUsers && _users.isEmpty)
+          const KSkeletonScope(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        c.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.inkPrimary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      onPressed: () async {
-                        final saved = await AdminCohortDialog.show(
-                          context,
-                          cohort: c,
-                        );
-                        if (saved && mounted) {
-                          await _service.loadReferenceData(force: true);
-                          await _loadUsers();
-                          setState(() {});
-                          if (!mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Cohort updated.')),
-                          );
-                        }
-                      },
-                      child: const Text(
-                        'Edit / Promote',
-                        style: TextStyle(fontSize: 12.5),
-                      ),
-                    ),
-                  ],
-                ),
-                Text(
-                  '${c.program} · Semester ${c.semester}',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppTheme.inkMuted,
+                KSkeletonRow(),
+                SizedBox(height: AppTokens.s8),
+                KSkeletonRow(),
+                SizedBox(height: AppTokens.s8),
+                KSkeletonRow(),
+              ],
+            ),
+          )
+        else if (_usersError != null)
+          EmptyStateView(
+            icon: Icons.error_outline_rounded,
+            title: 'Could not load users',
+            subtitle: _usersError!,
+            action: KButton.secondary(
+              label: 'Retry',
+              expand: false,
+              onPressed: _loadUsers,
+            ),
+          )
+        else if (filteredUsers.isEmpty)
+          const EmptyStateView(
+            icon: Icons.person_search_rounded,
+            title: 'No matching users',
+            subtitle: 'Try a different search term or pull down to refresh.',
+          )
+        else
+          ...filteredUsers.map((u) => _buildUserRow(u)),
+      ] else ...[
+        KButton.primary(
+          icon: Icons.add_rounded,
+          label: 'New Cohort',
+          onPressed: () async {
+            final created = await AdminCohortDialog.show(context);
+            if (created && mounted) {
+              await _service.loadReferenceData(force: true);
+              setState(() {});
+              if (!mounted) return;
+              showKSnack(context, 'New cohort created.');
+            }
+          },
+        ),
+        const SizedBox(height: AppTokens.s16),
+        ...cohorts.map((c) => _buildCohortCard(c)),
+      ],
+    ];
+  }
+
+  KStatusTone _roleTone(String role) {
+    switch (role) {
+      case 'admin':
+        return KStatusTone.warn;
+      case 'faculty':
+        return KStatusTone.gold;
+      case 'cr':
+        return KStatusTone.info;
+      default:
+        return KStatusTone.neutral;
+    }
+  }
+
+  Widget _buildUserRow(AdminUserEntry u) {
+    final codeTag = u.role == 'faculty'
+        ? (u.facultyCode ?? 'FAC')
+        : u.role == 'student'
+        ? '${u.cohortCode ?? 'Unassigned'} · ${u.labBatch}'
+        : u.role == 'cr'
+        ? (u.cohortCode ?? 'CR')
+        : 'GBS';
+    final initial = u.fullName.isNotEmpty ? u.fullName[0].toUpperCase() : 'U';
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppTokens.s8),
+      child: Material(
+        color: AppTokens.surface,
+        borderRadius: BorderRadius.circular(AppTokens.rInput),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () async {
+            final updated = await AdminEditUserSheet.show(context, u);
+            if (updated && mounted) {
+              await _service.loadReferenceData(force: true);
+              await _loadUsers();
+              if (!mounted) return;
+              showKSnack(context, 'Updated ${u.fullName}.');
+            }
+          },
+          splashColor: AppTokens.splashGold,
+          highlightColor: Colors.transparent,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTokens.s12,
+              vertical: AppTokens.s12,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: AppTokens.avatarMd,
+                  height: AppTokens.avatarMd,
+                  decoration: const BoxDecoration(
+                    color: AppTokens.goldWash,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    initial,
+                    style: AppTokens.label.copyWith(color: AppTokens.goldDeep),
                   ),
                 ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 5,
-                  children: [
-                    InfoPill(label: c.code),
-                    if (c.curriculumTag != null && c.curriculumTag!.isNotEmpty)
-                      InfoPill(label: c.curriculumTag!),
-                    if (c.isProvisional)
-                      InfoPill(
-                        label:
-                            c.timetableVersionLabel != null &&
-                                c.timetableVersionLabel!.isNotEmpty
-                            ? 'Provisional · ${c.timetableVersionLabel}'
-                            : 'Provisional',
-                        foreground: AppTheme.pendingStyle.foreground,
-                        background: AppTheme.pendingStyle.background,
-                        border: AppTheme.pendingStyle.border,
+                const SizedBox(width: AppTokens.s12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        u.fullName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTokens.listTitle.copyWith(
+                          color: u.isActive ? AppTokens.ink : AppTokens.inkSoft,
+                        ),
                       ),
-                    if (!c.isActive)
-                      InfoPill(
-                        label: 'Inactive',
-                        foreground: AppTheme.cancelledStyle.foreground,
-                        background: AppTheme.cancelledStyle.background,
-                        border: AppTheme.cancelledStyle.border,
+                      const SizedBox(height: 2),
+                      Text(
+                        '${u.email} · $codeTag',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTokens.meta,
                       ),
-                  ],
+                      const SizedBox(height: AppTokens.s6),
+                      Wrap(
+                        spacing: AppTokens.s6,
+                        runSpacing: AppTokens.s4,
+                        children: [
+                          KStatusPill(
+                            label: u.roleDisplayLabel,
+                            tone: _roleTone(u.role),
+                          ),
+                          if (!u.isActive)
+                            const KStatusPill(
+                              label: 'Inactive',
+                              tone: KStatusTone.danger,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppTokens.s8),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: AppTokens.inkSoft,
                 ),
               ],
             ),
           ),
         ),
       ),
-    ];
+    );
   }
 
-  // ===========================================================================
-  // 4. MAINTENANCE (EXACT SERVER COUNTS, GENERATE SESSIONS & EXPIRE STALE POLLS)
-  // ===========================================================================
-  List<Widget> _buildMaintenanceSection() {
-    final counts = _counts;
-    return [
-      const Text(
-        'Campus Database Overview',
-        style: TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w800,
-          color: AppTheme.inkPrimary,
-        ),
-      ),
-      const SizedBox(height: 10),
-      if (_loadingCounts && counts == null)
-        const Padding(
-          padding: EdgeInsets.all(24),
-          child: Center(child: CircularProgressIndicator()),
-        )
-      else
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: 1.55,
+  Widget _buildCohortCard(Cohort c) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppTokens.s12),
+      child: KCard(
+        padding: const EdgeInsets.all(AppTokens.s16),
+        onTap: () async {
+          final saved = await AdminCohortDialog.show(context, cohort: c);
+          if (saved && mounted) {
+            await _service.loadReferenceData(force: true);
+            await _loadUsers();
+            setState(() {});
+            if (!mounted) return;
+            showKSnack(context, 'Cohort updated.');
+          }
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _StatTile(
-              label: 'Weekly Base Slots',
-              value:
-                  '${counts?.baseSlots ?? _service.baseTimetableEntries.length}',
-              icon: Icons.calendar_view_week_rounded,
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    c.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTokens.cardTitle,
+                  ),
+                ),
+                const SizedBox(width: AppTokens.s8),
+                Text(
+                  'Edit / Promote',
+                  style: AppTokens.statusPill.copyWith(
+                    color: AppTokens.goldDeep,
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: AppTokens.goldDeep,
+                ),
+              ],
             ),
-            _StatTile(
-              label: 'Upcoming Sessions',
-              value: '${counts?.upcomingSessions ?? 0}',
-              icon: Icons.event_note_rounded,
+            const SizedBox(height: AppTokens.s4),
+            Text(
+              '${c.program} · Semester ${c.semester}',
+              style: AppTokens.meta,
             ),
-            _StatTile(
-              label: 'TBA Slots / Upcoming',
-              value:
-                  '${counts?.tbaBaseSlots ?? 0} / ${counts?.tbaUpcomingSessions ?? 0}',
-              icon: Icons.person_off_outlined,
-            ),
-            _StatTile(
-              label: 'Open / Stale Polls',
-              value: '${counts?.openPolls ?? 0} / ${counts?.stalePolls ?? 0}',
-              icon: Icons.how_to_vote_outlined,
+            const SizedBox(height: AppTokens.s8),
+            Wrap(
+              spacing: AppTokens.s6,
+              runSpacing: AppTokens.s6,
+              children: [
+                KStatusPill(label: c.code, tone: KStatusTone.neutral),
+                if (c.curriculumTag != null && c.curriculumTag!.isNotEmpty)
+                  KStatusPill(
+                    label: c.curriculumTag!,
+                    tone: KStatusTone.neutral,
+                  ),
+                if (c.isProvisional)
+                  KStatusPill(
+                    label:
+                        c.timetableVersionLabel != null &&
+                            c.timetableVersionLabel!.isNotEmpty
+                        ? 'Provisional · ${c.timetableVersionLabel}'
+                        : 'Provisional',
+                    tone: KStatusTone.warn,
+                  ),
+                if (!c.isActive)
+                  const KStatusPill(
+                    label: 'Inactive',
+                    tone: KStatusTone.danger,
+                  ),
+              ],
             ),
           ],
         ),
-      const SizedBox(height: 18),
-
-      // Session Generator Card
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Row(
-                children: [
-                  Icon(
-                    Icons.auto_awesome_motion_rounded,
-                    color: AppTheme.champagneGoldDark,
-                    size: 20,
-                  ),
-                  SizedBox(width: 8),
-                  Text(
-                    'Session Generator',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.inkPrimary,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Materializes dated lecture sessions from the active base_timetable using the idempotent generate_lecture_sessions RPC (up to 90 days).',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: AppTheme.inkMuted,
-                  height: 1.35,
-                ),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _pickDateRange,
-                icon: const Icon(Icons.date_range_rounded, size: 18),
-                label: Text(
-                  '${DateTimeUtils.formatCampusDate(_startDate)} – ${DateTimeUtils.formatCampusDate(_endDate)} (${_endDate.difference(_startDate).inDays + 1}d)',
-                ),
-              ),
-              const SizedBox(height: 10),
-              FilledButton.icon(
-                onPressed: _generating ? null : _generateSessions,
-                icon: _generating
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.play_arrow_rounded, size: 19),
-                label: const Text('Generate Lecture Sessions'),
-              ),
-            ],
-          ),
-        ),
       ),
-      const SizedBox(height: 14),
+    );
+  }
 
-      // Stale Polls Cleanup Card
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
+  // ===========================================================================
+  // 4. SYSTEM HEALTH (NATURAL-HEIGHT 2x2 STATS + ACTION CARDS)
+  // ===========================================================================
+  List<Widget> _buildSystemHealthSection() {
+    final counts = _counts;
+
+    return [
+      if (_loadingCounts && counts == null)
+        const KSkeletonScope(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
-                  Icon(
-                    Icons.cleaning_services_outlined,
-                    color: AppTheme.pendingStyle.foreground,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'Expire Stale Polls',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.inkPrimary,
-                    ),
-                  ),
+                  Expanded(child: KSkeletonStatTile()),
+                  SizedBox(width: AppTokens.s12),
+                  Expanded(child: KSkeletonStatTile()),
                 ],
               ),
-              const SizedBox(height: 6),
-              const Text(
-                'Closes open polls whose voting deadline passed more than 48 hours ago as Cancelled (Fallback) via expire_stale_polls().',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: AppTheme.inkMuted,
-                  height: 1.35,
-                ),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _expiring ? null : _expireStalePolls,
-                icon: _expiring
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.timer_off_outlined, size: 18),
-                label: const Text('Run Expire Stale Polls'),
+              SizedBox(height: AppTokens.s12),
+              Row(
+                children: [
+                  Expanded(child: KSkeletonStatTile()),
+                  SizedBox(width: AppTokens.s12),
+                  Expanded(child: KSkeletonStatTile()),
+                ],
               ),
             ],
           ),
+        )
+      else ...[
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _NaturalStatCard(
+                value:
+                    '${counts?.baseSlots ?? _service.baseTimetableEntries.length}',
+                label: 'Weekly base slots',
+              ),
+            ),
+            const SizedBox(width: AppTokens.s12),
+            Expanded(
+              child: _NaturalStatCard(
+                value: '${counts?.upcomingSessions ?? 0}',
+                label: 'Upcoming sessions',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppTokens.s12),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _NaturalStatCard(
+                value:
+                    '${counts?.tbaBaseSlots ?? 0}/${counts?.tbaUpcomingSessions ?? 0}',
+                label: 'TBA slots / upcoming',
+              ),
+            ),
+            const SizedBox(width: AppTokens.s12),
+            Expanded(
+              child: _NaturalStatCard(
+                value: '${counts?.openPolls ?? 0}/${counts?.stalePolls ?? 0}',
+                label: 'Open / stale polls',
+              ),
+            ),
+          ],
+        ),
+      ],
+      const SizedBox(height: AppTokens.s16),
+
+      // Session Generator Card
+      KCard(
+        padding: const EdgeInsets.all(AppTokens.s20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Session Generator', style: AppTokens.cardTitle),
+            const SizedBox(height: AppTokens.s6),
+            const Text(
+              'Materializes dated lecture sessions from the active base_timetable using the idempotent generate_lecture_sessions RPC (up to 90 days).',
+              style: AppTokens.meta,
+            ),
+            const SizedBox(height: AppTokens.s16),
+            _AdminDateTrigger(
+              label: 'Date range',
+              valueText:
+                  '${DateTimeUtils.formatCampusDate(_startDate)} – ${DateTimeUtils.formatCampusDate(_endDate)} (${_endDate.difference(_startDate).inDays + 1}d)',
+              onTap: _pickDateRange,
+            ),
+            const SizedBox(height: AppTokens.s16),
+            KButton.primary(
+              icon: Icons.play_arrow_rounded,
+              label: 'Generate Upcoming Sessions',
+              loading: _generating,
+              onPressed: _generating ? null : _generateSessions,
+            ),
+          ],
         ),
       ),
-      const SizedBox(height: 14),
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              InfoPill(
-                label:
-                    '${counts?.activeCohorts ?? _service.cohorts.where((c) => c.isActive).length} Active Cohorts',
+      const SizedBox(height: AppTokens.s16),
+
+      // Expire Stale Polls Card
+      KCard(
+        padding: const EdgeInsets.all(AppTokens.s20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Expire Stale Polls', style: AppTokens.cardTitle),
+            const SizedBox(height: AppTokens.s6),
+            const Text(
+              'Closes open polls whose voting deadline passed more than 48 hours ago as Cancelled (Fallback) via expire_stale_polls().',
+              style: AppTokens.meta,
+            ),
+            const SizedBox(height: AppTokens.s16),
+            KButton.primary(
+              icon: Icons.timer_off_outlined,
+              label: 'Expire Stale Polls',
+              loading: _expiring,
+              onPressed: _expiring ? null : _expireStalePolls,
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: AppTokens.s16),
+
+      // Database totals summary pills
+      KCard(
+        padding: const EdgeInsets.all(AppTokens.s16),
+        child: Wrap(
+          spacing: AppTokens.s8,
+          runSpacing: AppTokens.s8,
+          children: [
+            KStatusPill(
+              label:
+                  '${counts?.activeCohorts ?? _service.cohorts.where((c) => c.isActive).length} Active Cohorts',
+              tone: KStatusTone.neutral,
+            ),
+            if ((counts?.provisionalCohorts ?? 0) > 0)
+              KStatusPill(
+                label: '${counts!.provisionalCohorts} Provisional',
+                tone: KStatusTone.warn,
               ),
-              if ((counts?.provisionalCohorts ?? 0) > 0)
-                InfoPill(
-                  label: '${counts!.provisionalCohorts} Provisional',
-                  foreground: AppTheme.pendingStyle.foreground,
-                  background: AppTheme.pendingStyle.background,
-                  border: AppTheme.pendingStyle.border,
-                ),
-              InfoPill(label: '${counts?.totalSessions ?? 0} Total Sessions'),
-              InfoPill(label: '${_service.courses.length} Courses'),
-              InfoPill(label: '${_service.rooms.length} Rooms'),
-              InfoPill(
-                label: '${_service.activeFaculty.length} Active Faculty',
-              ),
-            ],
-          ),
+            KStatusPill(
+              label: '${counts?.totalSessions ?? 0} Total Sessions',
+              tone: KStatusTone.neutral,
+            ),
+            KStatusPill(
+              label: '${_service.courses.length} Courses',
+              tone: KStatusTone.neutral,
+            ),
+            KStatusPill(
+              label: '${_service.rooms.length} Rooms',
+              tone: KStatusTone.neutral,
+            ),
+            KStatusPill(
+              label: '${_service.activeFaculty.length} Active Faculty',
+              tone: KStatusTone.neutral,
+            ),
+          ],
         ),
       ),
     ];
   }
 }
 
-class _StatTile extends StatelessWidget {
-  const _StatTile({
-    required this.label,
-    required this.value,
+class _HubActionCard extends StatelessWidget {
+  const _HubActionCard({
     required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
   });
 
-  final String label;
-  final String value;
   final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
+    return KCard(
+      padding: const EdgeInsets.all(AppTokens.s16),
+      onTap: onTap,
+      semanticLabel: '$title. $subtitle',
+      child: Row(
+        children: [
+          Container(
+            width: AppTokens.hubIconCircleSize,
+            height: AppTokens.hubIconCircleSize,
+            decoration: const BoxDecoration(
+              color: AppTokens.goldWash,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 22, color: AppTokens.goldDeep),
+          ),
+          const SizedBox(width: AppTokens.s16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, size: 16, color: AppTheme.champagneGoldDark),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.inkMuted,
-                    ),
-                  ),
-                ),
+                Text(title, style: AppTokens.cardTitle),
+                const SizedBox(height: AppTokens.s4),
+                Text(subtitle, style: AppTokens.meta),
               ],
             ),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 21,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.inkPrimary,
+          ),
+          const SizedBox(width: AppTokens.s8),
+          const Icon(
+            Icons.chevron_right_rounded,
+            size: 22,
+            color: AppTokens.inkSoft,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NaturalStatCard extends StatelessWidget {
+  const _NaturalStatCard({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return KCard(
+      padding: const EdgeInsets.all(AppTokens.s16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTokens.statValue,
+          ),
+          const SizedBox(height: AppTokens.s4),
+          Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppTokens.meta,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AdminDateTrigger extends StatelessWidget {
+  const _AdminDateTrigger({
+    required this.label,
+    required this.valueText,
+    required this.onTap,
+  });
+
+  final String label;
+  final String valueText;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: AppTokens.label),
+        const SizedBox(height: AppTokens.s8),
+        Material(
+          color: AppTokens.stone,
+          borderRadius: BorderRadius.circular(AppTokens.rInput),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            splashColor: AppTokens.splashGold,
+            highlightColor: Colors.transparent,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: AppTokens.inputHeight,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppTokens.s16),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.calendar_today_rounded,
+                      size: 18,
+                      color: AppTokens.inkSoft,
+                    ),
+                    const SizedBox(width: AppTokens.s12),
+                    Expanded(
+                      child: Text(
+                        valueText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTokens.tabular(AppTokens.body),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

@@ -30,9 +30,12 @@ class AppMotion {
   /// Standard scheduling picker horizons.
   static const Duration pollDefaultCloseOffset = Duration(hours: 6);
   static const Duration oneDay = Duration(days: 1);
+  static const Duration twentyDays = Duration(days: 20);
   static const Duration threeWeeks = Duration(days: 21);
   static const Duration thirtyDays = Duration(days: 30);
   static const Duration rescheduleHorizon = Duration(days: 120);
+  static const Duration sixMonths = Duration(days: 180);
+  static const Duration oneYear = Duration(days: 365);
 
   /// Stagger offset per item for the first [staggerMaxItems] items only.
   static const Duration staggerStep = Duration(milliseconds: 40);

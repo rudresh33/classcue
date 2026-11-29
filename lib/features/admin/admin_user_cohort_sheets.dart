@@ -2,9 +2,22 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/models.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/utils/date_time_utils.dart';
+import '../../core/widgets/widgets.dart';
 import '../auth/auth_provider.dart';
+
+class _RoleChoice {
+  const _RoleChoice(this.value, this.label);
+  final String value;
+  final String label;
+}
+
+class _FacultyTypeChoice {
+  const _FacultyTypeChoice(this.value, this.label);
+  final String? value;
+  final String label;
+}
 
 /// Admin Bottom Sheet to edit a user's Role, Cohort, Lab Batch, Faculty Code/Type,
 /// Full Name, and Active/Inactive status via `admin_update_user_profile`.
@@ -14,14 +27,11 @@ class AdminEditUserSheet extends StatefulWidget {
   final AdminUserEntry user;
 
   static Future<bool> show(BuildContext context, AdminUserEntry user) async {
-    final result = await showModalBottomSheet<bool>(
+    final result = await showKSheet<bool>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      maxHeightFactor: 0.92,
+      scrollable: false,
+      contentPadding: EdgeInsets.zero,
       builder: (_) => AdminEditUserSheet(user: user),
     );
     return result == true;
@@ -32,6 +42,20 @@ class AdminEditUserSheet extends StatefulWidget {
 }
 
 class _AdminEditUserSheetState extends State<AdminEditUserSheet> {
+  static const List<_RoleChoice> _roleChoices = [
+    _RoleChoice('student', 'Student'),
+    _RoleChoice('cr', 'CR (Class Rep)'),
+    _RoleChoice('faculty', 'Faculty'),
+    _RoleChoice('admin', 'Admin'),
+  ];
+
+  static const List<_FacultyTypeChoice> _facultyTypeChoices = [
+    _FacultyTypeChoice(null, 'Unset / Keep current'),
+    _FacultyTypeChoice('permanent', 'Permanent'),
+    _FacultyTypeChoice('visiting', 'Visiting'),
+    _FacultyTypeChoice('contributory', 'Contributory'),
+  ];
+
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameCtrl;
   late final TextEditingController _facultyCodeCtrl;
@@ -76,6 +100,11 @@ class _AdminEditUserSheetState extends State<AdminEditUserSheet> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
+    if ((_role == 'student' || _role == 'cr') && _cohortId == null) {
+      setState(() => _error = 'Select a cohort for this student or CR.');
+      return;
+    }
+
     setState(() {
       _saving = true;
       _error = null;
@@ -114,291 +143,296 @@ class _AdminEditUserSheetState extends State<AdminEditUserSheet> {
     final selectableCohorts = allCohorts
         .where((c) => c.isActive || c.id == widget.user.cohortId)
         .toList();
-    final currentCohortObj = _cohortId != null
-        ? auth.service.cohortById(_cohortId)
-        : null;
+    Cohort? selectedCohortObj;
+    for (final c in selectableCohorts) {
+      if (c.id == _cohortId) {
+        selectedCohortObj = c;
+        break;
+      }
+    }
     final isKeepingInactiveCohort =
-        currentCohortObj != null &&
-        !currentCohortObj.isActive &&
-        currentCohortObj.id == widget.user.cohortId;
-    final safeCohortValue = selectableCohorts.any((c) => c.id == _cohortId)
-        ? _cohortId
-        : null;
+        selectedCohortObj != null &&
+        !selectedCohortObj.isActive &&
+        selectedCohortObj.id == widget.user.cohortId;
     final isSelf = auth.profile?.id == widget.user.id;
 
-    return SafeArea(
-      top: false,
-      bottom: false,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          12,
-          20,
-          AppTheme.sheetBottomPadding(context, extra: 20),
-        ),
-        child: SingleChildScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 38,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppTheme.cardBorder,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Edit User Account',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.inkPrimary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  widget.user.email,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: AppTheme.inkMuted,
-                  ),
-                ),
-                const SizedBox(height: 14),
+    _RoleChoice selectedRoleChoice = _roleChoices.first;
+    for (final r in _roleChoices) {
+      if (r.value == _role) {
+        selectedRoleChoice = r;
+        break;
+      }
+    }
 
-                TextFormField(
-                  controller: _nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Full Name',
-                    prefixIcon: Icon(Icons.person_outline_rounded),
-                  ),
-                  validator: (v) {
-                    final trimmed = v?.trim() ?? '';
-                    if (trimmed.length < 2) {
-                      return 'Full name must be at least 2 characters';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 12),
+    _FacultyTypeChoice selectedFacultyTypeChoice = _facultyTypeChoices.first;
+    for (final ft in _facultyTypeChoices) {
+      if (ft.value == _facultyType) {
+        selectedFacultyTypeChoice = ft;
+        break;
+      }
+    }
 
-                DropdownButtonFormField<String>(
-                  key: ValueKey('edit_role_$_role'),
-                  initialValue: _role,
-                  decoration: const InputDecoration(
-                    labelText: 'Role',
-                    prefixIcon: Icon(Icons.badge_outlined),
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 'student', child: Text('Student')),
-                    DropdownMenuItem(
-                      value: 'cr',
-                      child: Text('CR (Class Rep)'),
-                    ),
-                    DropdownMenuItem(value: 'faculty', child: Text('Faculty')),
-                    DropdownMenuItem(value: 'admin', child: Text('Admin')),
-                  ],
-                  onChanged: isSelf
-                      ? null
-                      : (v) {
-                          if (v == null) return;
-                          setState(() => _role = v);
-                        },
-                ),
-
-                if (_role == 'student' || _role == 'cr') ...[
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey('edit_cohort_$safeCohortValue'),
-                    initialValue: safeCohortValue,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Cohort / Semester',
-                      prefixIcon: Icon(Icons.school_outlined),
-                    ),
-                    items: selectableCohorts
-                        .map(
-                          (c) => DropdownMenuItem(
-                            value: c.id,
-                            child: Text(
-                              '${c.name} (${c.code})${c.isActive ? '' : ' · Inactive'}',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) => setState(() => _cohortId = v),
-                    validator: (v) => v == null ? 'Select a cohort' : null,
-                  ),
-                  if (isKeepingInactiveCohort) ...[
-                    const SizedBox(height: 5),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppTokens.screenPadding,
+            AppTokens.s8,
+            AppTokens.s12,
+            AppTokens.s8,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     const Text(
-                      'This user belongs to an inactive cohort. You can keep it unchanged while toggling Account Active, or move them to an active cohort.',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppTheme.inkMuted,
-                      ),
+                      'Edit User Account',
+                      style: AppTokens.emptyTitle,
                     ),
+                    const SizedBox(height: AppTokens.s4),
+                    Text(widget.user.email, style: AppTokens.meta),
                   ],
-                ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Close',
+                onPressed: _saving
+                    ? null
+                    : () => Navigator.of(context).pop(false),
+                icon: const Icon(Icons.close_rounded, color: AppTokens.inkSoft),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
 
-                if (_role == 'student') ...[
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Lab Batch',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'B1', label: Text('Batch B1')),
-                      ButtonSegment(value: 'B2', label: Text('Batch B2')),
-                    ],
-                    selected: {_labBatch},
-                    showSelectedIcon: false,
-                    onSelectionChanged: (sel) =>
-                        setState(() => _labBatch = sel.first),
-                  ),
-                ],
-
-                if (_role == 'faculty') ...[
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _facultyCodeCtrl,
-                    textCapitalization: TextCapitalization.characters,
-                    decoration: const InputDecoration(
-                      labelText: 'Faculty Code (2–12 chars)',
-                      hintText: 'e.g. DK, VP, ML',
-                      prefixIcon: Icon(Icons.tag_rounded),
+        Flexible(
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(
+              AppTokens.screenPadding,
+              AppTokens.s16,
+              AppTokens.screenPadding,
+              AppTokens.s20,
+            ),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  KField(
+                    controller: _nameCtrl,
+                    label: 'Full Name',
+                    autofillHints: const [AutofillHints.name],
+                    textCapitalization: TextCapitalization.words,
+                    textInputAction: TextInputAction.next,
+                    prefixIcon: const Icon(
+                      Icons.person_outline_rounded,
+                      size: 20,
+                      color: AppTokens.inkSoft,
                     ),
                     validator: (v) {
-                      final code = v?.trim() ?? '';
-                      if (code.length < 2 || code.length > 12) {
-                        return 'Faculty code must be 2–12 characters';
+                      final trimmed = v?.trim() ?? '';
+                      if (trimmed.length < 2) {
+                        return 'Full name must be at least 2 characters';
                       }
                       return null;
                     },
                   ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String?>(
-                    key: ValueKey('edit_ftype_$_facultyType'),
-                    initialValue: _facultyType,
-                    decoration: const InputDecoration(
-                      labelText: 'Faculty Type',
-                      prefixIcon: Icon(Icons.work_outline_rounded),
-                    ),
-                    items: const [
-                      DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('Unset / Keep current'),
-                      ),
-                      DropdownMenuItem<String?>(
-                        value: 'permanent',
-                        child: Text('Permanent'),
-                      ),
-                      DropdownMenuItem<String?>(
-                        value: 'visiting',
-                        child: Text('Visiting'),
-                      ),
-                      DropdownMenuItem<String?>(
-                        value: 'contributory',
-                        child: Text('Contributory'),
-                      ),
-                    ],
-                    onChanged: (v) => setState(() => _facultyType = v),
-                  ),
-                ],
+                  const SizedBox(height: AppTokens.s16),
 
-                const SizedBox(height: 12),
-                SwitchListTile.adaptive(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 2,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(color: AppTheme.cardBorder),
-                  ),
-                  title: const Text(
-                    'Account Active',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
+                  KSelectField<_RoleChoice>(
+                    label: 'Role',
+                    sheetTitle: 'Select User Role',
+                    enabled: !isSelf,
+                    items: _roleChoices,
+                    value: selectedRoleChoice,
+                    itemLabel: (r) => r.label,
+                    prefixIcon: const Icon(
+                      Icons.badge_outlined,
+                      size: 20,
+                      color: AppTokens.inkSoft,
                     ),
+                    onChanged: isSelf
+                        ? null
+                        : (choice) {
+                            if (choice != null) {
+                              setState(() => _role = choice.value);
+                            }
+                          },
                   ),
-                  subtitle: Text(
-                    isSelf ? 'You cannot deactivate your own admin account.' : 'Deactivated users are blocked from signing in and all RPCs.',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  value: _isActive,
-                  onChanged: isSelf
-                      ? null
-                      : (v) => setState(() => _isActive = v),
-                ),
 
-                if (_error != null) ...[
-                  const SizedBox(height: 10),
+                  if (_role == 'student' || _role == 'cr') ...[
+                    const SizedBox(height: AppTokens.s16),
+                    KSelectField<Cohort>(
+                      label: 'Cohort / Semester',
+                      sheetTitle: 'Select Cohort',
+                      hintText: 'Select a cohort',
+                      items: selectableCohorts,
+                      value: selectedCohortObj,
+                      itemLabel: (c) =>
+                          '${c.name} (${c.code})${c.isActive ? '' : ' · Inactive'}',
+                      itemSubtitle: (c) => c.program,
+                      prefixIcon: const Icon(
+                        Icons.school_outlined,
+                        size: 20,
+                        color: AppTokens.inkSoft,
+                      ),
+                      helperText: isKeepingInactiveCohort
+                          ? 'This user belongs to an inactive cohort. You can keep it unchanged while toggling Account Active, or move them to an active cohort.'
+                          : null,
+                      onChanged: (c) => setState(() => _cohortId = c?.id),
+                    ),
+                  ],
+
+                  if (_role == 'student') ...[
+                    const SizedBox(height: AppTokens.s16),
+                    const Text('Lab Batch', style: AppTokens.label),
+                    const SizedBox(height: AppTokens.s8),
+                    KSegmented<String>(
+                      options: const [
+                        KSegmentOption(value: 'B1', label: 'B1'),
+                        KSegmentOption(value: 'B2', label: 'B2'),
+                      ],
+                      value: _labBatch,
+                      onChanged: (v) => setState(() => _labBatch = v),
+                    ),
+                  ],
+
+                  if (_role == 'faculty') ...[
+                    const SizedBox(height: AppTokens.s16),
+                    KField(
+                      controller: _facultyCodeCtrl,
+                      label: 'Faculty Code (2–12 chars)',
+                      hintText: 'e.g. DK, VP, ML',
+                      textCapitalization: TextCapitalization.characters,
+                      textInputAction: TextInputAction.done,
+                      prefixIcon: const Icon(
+                        Icons.tag_rounded,
+                        size: 20,
+                        color: AppTokens.inkSoft,
+                      ),
+                      validator: (v) {
+                        final code = v?.trim() ?? '';
+                        if (code.length < 2 || code.length > 12) {
+                          return 'Faculty code must be 2–12 characters';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: AppTokens.s16),
+                    KSelectField<_FacultyTypeChoice>(
+                      label: 'Faculty Type',
+                      sheetTitle: 'Select Faculty Type',
+                      items: _facultyTypeChoices,
+                      value: selectedFacultyTypeChoice,
+                      itemLabel: (ft) => ft.label,
+                      prefixIcon: const Icon(
+                        Icons.work_outline_rounded,
+                        size: 20,
+                        color: AppTokens.inkSoft,
+                      ),
+                      onChanged: (choice) =>
+                          setState(() => _facultyType = choice?.value),
+                    ),
+                  ],
+
+                  const SizedBox(height: AppTokens.s16),
                   Container(
-                    padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: AppTheme.cancelledStyle.background,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppTheme.cancelledStyle.border),
+                      color: AppTokens.stone,
+                      borderRadius: BorderRadius.circular(AppTokens.rInput),
                     ),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppTheme.cancelledStyle.foreground,
+                    child: SwitchListTile.adaptive(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: AppTokens.s16,
+                        vertical: AppTokens.s4,
                       ),
+                      title: const Text(
+                        'Account Active',
+                        style: AppTokens.label,
+                      ),
+                      subtitle: Text(
+                        isSelf
+                            ? 'You cannot deactivate your own admin account.'
+                            : 'Deactivated users are blocked from signing in and all RPCs.',
+                        style: AppTokens.caption,
+                      ),
+                      value: _isActive,
+                      onChanged: isSelf
+                          ? null
+                          : (v) => setState(() => _isActive = v),
                     ),
                   ),
-                ],
 
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: _saving ? null : _save,
-                  child: _saving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Text('Save Changes'),
-                ),
-              ],
+                  if (_error != null) ...[
+                    const SizedBox(height: AppTokens.s12),
+                    Container(
+                      padding: const EdgeInsets.all(AppTokens.s12),
+                      decoration: BoxDecoration(
+                        color: AppTokens.dangerWash,
+                        borderRadius: BorderRadius.circular(AppTokens.rInput),
+                      ),
+                      child: Text(
+                        _error!,
+                        style: AppTokens.caption.copyWith(
+                          color: AppTokens.danger,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),
-      ),
+
+        Container(
+          decoration: const BoxDecoration(
+            color: AppTokens.tint,
+            border: Border(
+              top: BorderSide(
+                color: AppTokens.hairline,
+                width: AppTokens.hairlineWidth,
+              ),
+            ),
+          ),
+          padding: const EdgeInsets.fromLTRB(
+            AppTokens.screenPadding,
+            AppTokens.s12,
+            AppTokens.screenPadding,
+            AppTokens.s16,
+          ),
+          child: KButton.primary(
+            label: 'Save Changes',
+            loading: _saving,
+            onPressed: _saving ? null : _save,
+          ),
+        ),
+      ],
     );
   }
 }
 
-/// Dialog for creating a new cohort or editing / promoting an existing cohort
-/// via `admin_manage_cohort`.
+/// Bottom sheet (preserving public `AdminCohortDialog` name & `.show()` API)
+/// for creating, editing, or promoting a cohort via `admin_manage_cohort`.
 class AdminCohortDialog extends StatefulWidget {
   const AdminCohortDialog({super.key, this.cohort});
 
   final Cohort? cohort;
 
   static Future<bool> show(BuildContext context, {Cohort? cohort}) async {
-    final result = await showDialog<bool>(
+    final result = await showKSheet<bool>(
       context: context,
-      barrierDismissible: false,
+      maxHeightFactor: 0.92,
+      scrollable: false,
+      contentPadding: EdgeInsets.zero,
       builder: (_) => AdminCohortDialog(cohort: cohort),
     );
     return result == true;
@@ -421,7 +455,7 @@ class _AdminCohortDialogState extends State<AdminCohortDialog> {
   bool _saving = false;
   String? _error;
 
-  static const _romans = [
+  static const List<String> _romans = [
     '',
     'I',
     'II',
@@ -436,6 +470,8 @@ class _AdminCohortDialogState extends State<AdminCohortDialog> {
     'XI',
     'XII',
   ];
+
+  static const List<int> _semesters = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
   bool get _isEdit => widget.cohort != null;
 
@@ -540,189 +576,212 @@ class _AdminCohortDialogState extends State<AdminCohortDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      title: Text(
-        _isEdit ? 'Edit / Promote Cohort' : 'New Cohort',
-        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-      ),
-      content: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppTokens.screenPadding,
+            AppTokens.s8,
+            AppTokens.s12,
+            AppTokens.s8,
+          ),
+          child: Row(
             children: [
-              if (_isEdit && _semester < 12) ...[
-                FilledButton.tonalIcon(
-                  onPressed: _promoteOneSemester,
-                  icon: const Icon(Icons.upgrade_rounded, size: 18),
-                  label: Text(
-                    'Promote Sem ${_romans[_semester]} → Sem ${_romans[_semester + 1]}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-              TextFormField(
-                controller: _codeCtrl,
-                textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(
-                  labelText: 'Cohort Code',
-                  hintText: 'e.g. IDS-SEM8',
-                  isDense: true,
-                ),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Code is required' : null,
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Display Name',
-                  hintText: 'e.g. MSc IDS Sem VIII',
-                  isDense: true,
-                ),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Name is required' : null,
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _programCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Programme',
-                  hintText: 'e.g. MSc Integrated Data Science',
-                  isDense: true,
-                ),
-                validator: (v) => (v == null || v.trim().isEmpty)
-                    ? 'Programme is required'
-                    : null,
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<int>(
-                key: ValueKey('cohort_sem_$_semester'),
-                initialValue: _semester,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Semester (1–12)',
-                  isDense: true,
-                ),
-                items: List.generate(
-                  12,
-                  (i) => DropdownMenuItem(
-                    value: i + 1,
-                    child: Text(
-                      'Semester ${i + 1} (${_romans[i + 1]})',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-                onChanged: (v) {
-                  if (v != null) setState(() => _semester = v);
-                },
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'Timetable Status',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 6),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(
-                    value: 'official',
-                    label: Text(
-                      'Official',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12),
-                    ),
-                  ),
-                  ButtonSegment(
-                    value: 'provisional',
-                    label: Text(
-                      'Provisional',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ],
-                selected: {_timetableStatus},
-                showSelectedIcon: false,
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  padding: WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                  ),
-                ),
-                onSelectionChanged: (sel) =>
-                    setState(() => _timetableStatus = sel.first),
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _versionLabelCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Timetable Version Label (Optional)',
-                  hintText: 'e.g. Provisional v1 · Nov 2026',
-                  isDense: true,
+              Expanded(
+                child: Text(
+                  _isEdit ? 'Edit / Promote Cohort' : 'New Cohort',
+                  style: AppTokens.emptyTitle,
                 ),
               ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _curriculumTagCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Curriculum / Ordinance Tag',
-                  hintText: 'e.g. OB-32 or NEP-2026',
-                  isDense: true,
-                ),
+              IconButton(
+                tooltip: 'Close',
+                onPressed: _saving
+                    ? null
+                    : () => Navigator.of(context).pop(false),
+                icon: const Icon(Icons.close_rounded, color: AppTokens.inkSoft),
               ),
-              const SizedBox(height: 8),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'Active Cohort',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-                subtitle: const Text(
-                  'Shown in student sign-up and accepted in CSV imports.',
-                  style: TextStyle(fontSize: 11.5),
-                ),
-                value: _isActive,
-                onChanged: (v) => setState(() => _isActive = v),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _error!,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppTheme.cancelledStyle.foreground,
-                  ),
-                ),
-              ],
             ],
           ),
         ),
-      ),
-      actions: [
-        OutlinedButton(
-          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _saving ? null : _save,
-          child: _saving
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
+        const Divider(height: 1),
+
+        Flexible(
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(
+              AppTokens.screenPadding,
+              AppTokens.s16,
+              AppTokens.screenPadding,
+              AppTokens.s20,
+            ),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_isEdit && _semester < 12) ...[
+                    KButton.secondary(
+                      icon: Icons.upgrade_rounded,
+                      label:
+                          'Promote Sem ${_romans[_semester]} → Sem ${_romans[_semester + 1]}',
+                      onPressed: _promoteOneSemester,
+                    ),
+                    const SizedBox(height: AppTokens.s16),
+                  ],
+                  KField(
+                    controller: _codeCtrl,
+                    label: 'Cohort Code',
+                    hintText: 'e.g. IDS-SEM8',
+                    textCapitalization: TextCapitalization.characters,
+                    textInputAction: TextInputAction.next,
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Code is required'
+                        : null,
                   ),
-                )
-              : Text(_isEdit ? 'Save Cohort' : 'Create Cohort'),
+                  const SizedBox(height: AppTokens.s16),
+                  KField(
+                    controller: _nameCtrl,
+                    label: 'Display Name',
+                    hintText: 'e.g. MSc IDS Sem VIII',
+                    textInputAction: TextInputAction.next,
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Name is required'
+                        : null,
+                  ),
+                  const SizedBox(height: AppTokens.s16),
+                  KField(
+                    controller: _programCtrl,
+                    label: 'Programme',
+                    hintText: 'e.g. MSc Integrated Data Science',
+                    textInputAction: TextInputAction.next,
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Programme is required'
+                        : null,
+                  ),
+                  const SizedBox(height: AppTokens.s16),
+                  KSelectField<int>(
+                    label: 'Semester (1–12)',
+                    sheetTitle: 'Select Semester',
+                    items: _semesters,
+                    value: _semester,
+                    itemLabel: (s) => 'Semester $s (${_romans[s]})',
+                    onChanged: (v) {
+                      if (v != null) setState(() => _semester = v);
+                    },
+                  ),
+                  const SizedBox(height: AppTokens.s16),
+                  const Text('Timetable Status', style: AppTokens.label),
+                  const SizedBox(height: AppTokens.s8),
+                  KSegmented<String>(
+                    options: const [
+                      KSegmentOption(value: 'official', label: 'Official'),
+                      KSegmentOption(
+                        value: 'provisional',
+                        label: 'Provisional',
+                      ),
+                    ],
+                    value: _timetableStatus,
+                    onChanged: (v) => setState(() => _timetableStatus = v),
+                  ),
+                  const SizedBox(height: AppTokens.s16),
+                  KField(
+                    controller: _versionLabelCtrl,
+                    label: 'Timetable Version Label (Optional)',
+                    hintText: 'e.g. Provisional v1 · Nov 2026',
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: AppTokens.s16),
+                  KField(
+                    controller: _curriculumTagCtrl,
+                    label: 'Curriculum / Ordinance Tag',
+                    hintText: 'e.g. OB-32 or NEP-2026',
+                    textInputAction: TextInputAction.done,
+                  ),
+                  const SizedBox(height: AppTokens.s16),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: AppTokens.stone,
+                      borderRadius: BorderRadius.circular(AppTokens.rInput),
+                    ),
+                    child: SwitchListTile.adaptive(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: AppTokens.s16,
+                        vertical: AppTokens.s4,
+                      ),
+                      title: const Text(
+                        'Active Cohort',
+                        style: AppTokens.label,
+                      ),
+                      subtitle: const Text(
+                        'Shown in student sign-up and accepted in CSV imports.',
+                        style: AppTokens.caption,
+                      ),
+                      value: _isActive,
+                      onChanged: (v) => setState(() => _isActive = v),
+                    ),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: AppTokens.s12),
+                    Container(
+                      padding: const EdgeInsets.all(AppTokens.s12),
+                      decoration: BoxDecoration(
+                        color: AppTokens.dangerWash,
+                        borderRadius: BorderRadius.circular(AppTokens.rInput),
+                      ),
+                      child: Text(
+                        _error!,
+                        style: AppTokens.caption.copyWith(
+                          color: AppTokens.danger,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        Container(
+          decoration: const BoxDecoration(
+            color: AppTokens.tint,
+            border: Border(
+              top: BorderSide(
+                color: AppTokens.hairline,
+                width: AppTokens.hairlineWidth,
+              ),
+            ),
+          ),
+          padding: const EdgeInsets.fromLTRB(
+            AppTokens.screenPadding,
+            AppTokens.s12,
+            AppTokens.screenPadding,
+            AppTokens.s16,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: KButton.secondary(
+                  label: 'Cancel',
+                  onPressed: _saving
+                      ? null
+                      : () => Navigator.of(context).pop(false),
+                ),
+              ),
+              const SizedBox(width: AppTokens.s12),
+              Expanded(
+                flex: 2,
+                child: KButton.primary(
+                  label: _isEdit ? 'Save Cohort' : 'Create Cohort',
+                  loading: _saving,
+                  onPressed: _saving ? null : _save,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
