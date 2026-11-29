@@ -1,10 +1,12 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/models.dart';
 import '../../core/services/supabase_service.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_motion.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/widgets.dart';
 import '../auth/auth_provider.dart';
@@ -15,23 +17,30 @@ import 'elective_picker_sheet.dart';
 import 'lecture_detail_sheet.dart';
 import 'timetable_provider.dart';
 
-/// Main Timetable / My Lectures tab implementing:
-/// - Slim "Timetable updated · `<IST>`" bar visible to all roles (taps to Change Log)
-/// - Compact single-focus Today's Commute Snapshot card (Student/CR — Nielsen #1)
-/// - Pinned Non-Routine Lecture Reminder banner (Faculty — Nielsen #6)
-/// - Today / Weekly segmented toggle, week switcher, Mon–Sat horizontal day selector
-/// - Clean 3-row Lecture Cards opening LectureDetailSheet
-class TimetableTab extends StatelessWidget {
+/// Main Timetable / My Lectures tab:
+/// - Conditional "Timetable updated" pill (hidden when no real change exists)
+/// - Provisional timetable banner & Elective Picker prompt (Stage 2)
+/// - Compact Today's Commute Snapshot / Faculty 48h Non-Routine Reminder
+/// - Today | Weekly KSegmented toggle, tactile week row, 6-day pill strip
+/// - Directional ±16px day crossfade, KSkeleton first load, StaggerIn cards
+class TimetableTab extends StatefulWidget {
   const TimetableTab({super.key, this.onOpenChangeLog});
 
   final VoidCallback? onOpenChangeLog;
+
+  @override
+  State<TimetableTab> createState() => _TimetableTabState();
+}
+
+class _TimetableTabState extends State<TimetableTab> {
+  DateTime? _lastDay;
+  double _daySlideDirection = 1.0;
 
   DateTime? _computeLatestUpdate(
     TimetableProvider timetable,
     NotificationsProvider notifications,
   ) {
-    // Audit B2: Anchor strictly to real published changes from change_history
-    // (never lecture_sessions.updated_at from batch generation).
+    // Audit B2: Anchor strictly to real published changes from change_history.
     DateTime? latest = timetable.latestPublishedChangeAt;
     for (final h in notifications.history) {
       if (latest == null || h.createdAt.isAfter(latest)) {
@@ -44,12 +53,17 @@ class TimetableTab extends StatelessWidget {
   Future<void> _openElectivePicker(BuildContext context) async {
     final saved = await ElectivePickerSheet.show(context);
     if (saved && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Elective selections saved & timetable updated.'),
-        ),
-      );
+      showKSnack(context, 'Elective selections saved & timetable updated.');
     }
+  }
+
+  void _selectDayWithDirection(TimetableProvider timetable, DateTime day) {
+    final prev = _lastDay ?? timetable.selectedDay;
+    if (!DateTimeUtils.isSameDay(day, prev)) {
+      _daySlideDirection = day.isAfter(prev) ? 1.0 : -1.0;
+      _lastDay = day;
+    }
+    timetable.selectDay(day);
   }
 
   @override
@@ -62,26 +76,48 @@ class TimetableTab extends StatelessWidget {
     final cohort = auth.userCohort;
     final sessions = timetable.displayedSessions;
     final latestUpdate = _computeLatestUpdate(timetable, notifications);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+
+    // Keep direction synced if week buttons changed selectedDay externally
+    final currentDay = timetable.selectedDay;
+    if (_lastDay != null && !DateTimeUtils.isSameDay(currentDay, _lastDay!)) {
+      _daySlideDirection = currentDay.isAfter(_lastDay!) ? 1.0 : -1.0;
+    }
+    _lastDay = currentDay;
+
+    final listKey = ValueKey(
+      '${timetable.viewMode.name}_${DateTimeUtils.toSqlDate(currentDay)}',
+    );
 
     return RefreshIndicator(
+      color: AppTokens.goldDeep,
+      backgroundColor: AppTokens.surface,
       onRefresh: () async {
         await auth.refreshProfile();
         await timetable.refreshAll();
       },
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+        padding: EdgeInsets.fromLTRB(
+          AppTokens.screenPadding,
+          AppTokens.s12,
+          AppTokens.screenPadding,
+          bottomInset + AppTokens.s16,
+        ),
         children: [
-          // 1. Slim "Last Updated" Bar (Audit B2: shown only when real changes exist in change_history)
+          // 1. Slim "Last Updated" Bar (Audit B2: shown only when real changes exist)
           if (latestUpdate != null) ...[
-            _LastUpdatedBar(latestUpdate: latestUpdate, onTap: onOpenChangeLog),
-            const SizedBox(height: 10),
+            _LastUpdatedBar(
+              latestUpdate: latestUpdate,
+              onTap: widget.onOpenChangeLog,
+            ),
+            const SizedBox(height: AppTokens.s12),
           ],
 
           // 1b. Provisional Timetable Banner (Student / CR when cohort.isProvisional)
           if ((profile.isStudent || profile.isCr) &&
               (cohort?.isProvisional ?? false)) ...[
             _ProvisionalTimetableBanner(cohort: cohort!),
-            const SizedBox(height: 10),
+            const SizedBox(height: AppTokens.s12),
           ],
 
           // 1c. Student Elective Picker Prompt (when cohort has electives & 0 chosen)
@@ -90,17 +126,17 @@ class TimetableTab extends StatelessWidget {
               electiveCount: timetable.electiveOptions.length,
               onSelectElectives: () => _openElectivePicker(context),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: AppTokens.s12),
           ],
 
-          // 2. Role-specific compact certainty card (single focus, no banner stacking)
+          // 2. Role-specific compact certainty card
           if (profile.isStudent || profile.isCr) ...[
             _CommuteSnapshotCard(
               todaySessions: timetable.myTodaySessions,
               service: service,
               profile: profile,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppTokens.s16),
           ] else if (profile.isFaculty &&
               timetable.upcoming48hNonRoutine.isNotEmpty) ...[
             _NonRoutineReminderBanner(
@@ -108,137 +144,190 @@ class TimetableTab extends StatelessWidget {
               service: service,
               onTapSession: (s) => _openDetail(context, s),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppTokens.s16),
           ],
 
-          // 3. Today / Weekly segmented toggle
-          SegmentedButton<TimetableViewMode>(
-            segments: const [
-              ButtonSegment(
-                value: TimetableViewMode.today,
-                label: Text('Today'),
-                icon: Icon(Icons.today_rounded, size: 17),
-              ),
-              ButtonSegment(
-                value: TimetableViewMode.weekly,
-                label: Text('Weekly'),
-                icon: Icon(Icons.calendar_view_week_rounded, size: 17),
-              ),
+          // 3. Today / Weekly KSegmented toggle
+          KSegmented<TimetableViewMode>(
+            options: const [
+              KSegmentOption(value: TimetableViewMode.today, label: 'Today'),
+              KSegmentOption(value: TimetableViewMode.weekly, label: 'Weekly'),
             ],
-            selected: {timetable.viewMode},
-            showSelectedIcon: false,
-            onSelectionChanged: (sel) => timetable.setViewMode(sel.first),
+            value: timetable.viewMode,
+            onChanged: timetable.setViewMode,
           ),
 
-          // 4. Weekly switcher + Mon-Sat horizontal selector
+          // 4. Weekly switcher + Mon–Sat day pills OR Today date header
           if (timetable.viewMode == TimetableViewMode.weekly) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: AppTokens.s12),
             _WeekSwitcherBar(
               weekMonday: timetable.selectedWeekMonday,
               onPrev: () => timetable.shiftWeek(-1),
               onThisWeek: timetable.jumpToThisWeek,
               onNext: () => timetable.shiftWeek(1),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppTokens.s12),
             _DaySelectorStrip(
               weekMonday: timetable.selectedWeekMonday,
               selectedDay: timetable.selectedDay,
               countForDay: timetable.countSessionsOnDay,
               hasExceptionOnDay: timetable.hasExceptionOnDay,
-              onSelectDay: timetable.selectDay,
+              onSelectDay: (day) => _selectDayWithDirection(timetable, day),
             ),
           ] else ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: AppTokens.s16),
             Row(
               children: [
-                Text(
-                  DateTimeUtils.formatCampusDateFull(DateTimeUtils.todayIst()),
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.inkPrimary,
+                Expanded(
+                  child: Text(
+                    DateTimeUtils.formatCampusDateFull(
+                      DateTimeUtils.todayIst(),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTokens.tabular(AppTokens.label),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: AppTokens.s8),
                 Text(
                   '${sessions.length} ${sessions.length == 1 ? 'session' : 'sessions'}',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.inkMuted,
-                  ),
+                  style: AppTokens.tabular(AppTokens.meta),
                 ),
               ],
             ),
           ],
 
-          const SizedBox(height: 10),
+          const SizedBox(height: AppTokens.s16),
 
-          // 5. Lecture list / empty / error states
-          if (timetable.isLoading && sessions.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 48),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (timetable.error != null && sessions.isEmpty)
-            EmptyStateView(
-              icon: Icons.cloud_off_rounded,
-              title: 'Could not load timetable',
-              subtitle: timetable.error!,
-              action: FilledButton(
-                onPressed: () => timetable.refreshAll(),
-                child: const Text('Retry'),
-              ),
-            )
-          else if (sessions.isEmpty)
-            EmptyStateView(
-              icon: Icons.event_available_rounded,
-              title: timetable.viewMode == TimetableViewMode.today
-                  ? 'No lectures scheduled today'
-                  : 'No lectures on ${DateTimeUtils.formatCampusDate(timetable.selectedDay)}',
-              subtitle: timetable.viewMode == TimetableViewMode.today
-                  ? 'Switch to Weekly view to inspect upcoming days.'
-                  : 'Select another day above or switch weeks.',
-              action: timetable.viewMode == TimetableViewMode.today
-                  ? OutlinedButton(
-                      onPressed: () =>
-                          timetable.setViewMode(TimetableViewMode.weekly),
-                      child: const Text('Open Weekly View'),
-                    )
-                  : null,
-            )
-          else
-            ...sessions.map(
-              (session) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: LectureCard(
-                  session: session,
-                  service: service,
-                  viewerProfile: profile,
-                  extraPills: [
-                    if (session.isFacultyTba)
-                      InfoPill(
-                        label: 'Faculty TBA',
-                        icon: Icons.person_off_outlined,
-                        foreground: AppTheme.pendingStyle.foreground,
-                        background: AppTheme.pendingStyle.background,
-                        border: AppTheme.pendingStyle.border,
+          // 5. Lecture list / skeleton / empty / error states with directional day transition
+          AnimatedSwitcher(
+            duration: AppMotion.duration(context, AppMotion.base),
+            reverseDuration: AppMotion.duration(context, AppMotion.exit),
+            switchInCurve: AppMotion.baseCurve,
+            switchOutCurve: AppMotion.exitCurve,
+            layoutBuilder: (currentChild, previousChildren) {
+              return Stack(
+                alignment: Alignment.topCenter,
+                children: [...previousChildren, ?currentChild],
+              );
+            },
+            transitionBuilder: (child, animation) {
+              if (AppMotion.isReduced(context)) return child;
+              final isIncoming = child.key == listKey;
+              final dir = isIncoming ? _daySlideDirection : -_daySlideDirection;
+              return FadeTransition(
+                opacity: animation,
+                child: AnimatedBuilder(
+                  animation: animation,
+                  builder: (context, inner) {
+                    return Transform.translate(
+                      offset: Offset(
+                        dir * AppMotion.daySlidePx * (1 - animation.value),
+                        0,
                       ),
-                  ],
-                  onTap: () => _openDetail(context, session),
+                      child: inner,
+                    );
+                  },
+                  child: child,
                 ),
+              );
+            },
+            child: KeyedSubtree(
+              key: listKey,
+              child: _buildSessionSection(
+                context: context,
+                timetable: timetable,
+                sessions: sessions,
+                service: service,
+                profile: profile,
               ),
             ),
+          ),
 
           // 6. Subtle privacy footnote for students
           if (profile.isStudent) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: AppTokens.s12),
             const Text(
               'Scoped to your cohort & lab batch · Private faculty calendars remain protected by RLS.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: AppTheme.inkMuted),
+              style: AppTokens.caption,
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSessionSection({
+    required BuildContext context,
+    required TimetableProvider timetable,
+    required List<LectureSession> sessions,
+    required SupabaseService service,
+    required UserProfile profile,
+  }) {
+    if (timetable.isLoading && sessions.isEmpty) {
+      return const KSkeletonScope(
+        child: Column(
+          children: [
+            KSkeletonCard(),
+            SizedBox(height: AppTokens.s12),
+            KSkeletonCard(),
+            SizedBox(height: AppTokens.s12),
+            KSkeletonCard(),
+          ],
+        ),
+      );
+    }
+
+    if (timetable.error != null && sessions.isEmpty) {
+      return EmptyStateView(
+        icon: Icons.cloud_off_rounded,
+        title: 'Could not load timetable',
+        subtitle: timetable.error!,
+        action: KButton.secondary(
+          label: 'Retry',
+          expand: false,
+          onPressed: () => timetable.refreshAll(),
+        ),
+      );
+    }
+
+    if (sessions.isEmpty) {
+      return EmptyStateView(
+        icon: Icons.event_available_rounded,
+        title: timetable.viewMode == TimetableViewMode.today
+            ? 'No lectures scheduled today'
+            : 'No lectures on ${DateTimeUtils.formatCampusDate(timetable.selectedDay)}',
+        subtitle: timetable.viewMode == TimetableViewMode.today
+            ? 'Switch to Weekly view to inspect upcoming days.'
+            : 'Select another day above or switch weeks.',
+        action: timetable.viewMode == TimetableViewMode.today
+            ? KButton.secondary(
+                label: 'Open Weekly View',
+                expand: false,
+                onPressed: () =>
+                    timetable.setViewMode(TimetableViewMode.weekly),
+              )
+            : null,
+      );
+    }
+
+    return StaggerScope(
+      child: Column(
+        children: [
+          for (var i = 0; i < sessions.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppTokens.s12),
+              child: StaggerIn(
+                index: i,
+                child: LectureCard(
+                  session: sessions[i],
+                  service: service,
+                  viewerProfile: profile,
+                  onTap: () => _openDetail(context, sessions[i]),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -269,10 +358,9 @@ class TimetableTab extends StatelessWidget {
               );
               if (created && context.mounted) {
                 context.read<PollsProvider>().refreshAll(silent: true);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Reschedule poll created & cohort notified.'),
-                  ),
+                showKSnack(
+                  context,
+                  'Reschedule poll created & cohort notified.',
                 );
               }
             }
@@ -281,7 +369,7 @@ class TimetableTab extends StatelessWidget {
   }
 }
 
-/// Slim, high-clarity "Timetable updated" bar visible when real changes exist.
+/// Slim, high-clarity "Timetable updated" pill shown only when real changes exist.
 class _LastUpdatedBar extends StatelessWidget {
   const _LastUpdatedBar({required this.latestUpdate, this.onTap});
 
@@ -293,60 +381,49 @@ class _LastUpdatedBar extends StatelessWidget {
     final label =
         'Timetable updated · ${DateTimeUtils.formatTimestampIst(latestUpdate)}';
 
-    return InkWell(
+    return KCard(
+      radius: AppTokens.rInput,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTokens.s12,
+        vertical: AppTokens.s12 - 2,
+      ),
       onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppTheme.cardBorder),
-        ),
-        child: Row(
-          children: [
+      semanticLabel: '$label. Open change log.',
+      child: Row(
+        children: [
+          const Icon(
+            Icons.history_rounded,
+            size: 16,
+            color: AppTokens.goldDeep,
+          ),
+          const SizedBox(width: AppTokens.s8),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTokens.tabular(AppTokens.statusPill),
+            ),
+          ),
+          if (onTap != null) ...[
+            const SizedBox(width: AppTokens.s6),
+            Text(
+              'Log',
+              style: AppTokens.statusPill.copyWith(color: AppTokens.goldDeep),
+            ),
             const Icon(
-              Icons.history_rounded,
-              size: 15,
-              color: AppTheme.champagneGoldDark,
+              Icons.chevron_right_rounded,
+              size: 16,
+              color: AppTokens.goldDeep,
             ),
-            const SizedBox(width: 7),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.inkPrimary,
-                ),
-              ),
-            ),
-            if (onTap != null) ...[
-              const SizedBox(width: 4),
-              const Text(
-                'Log',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.champagneGoldDark,
-                ),
-              ),
-              const Icon(
-                Icons.chevron_right_rounded,
-                size: 16,
-                color: AppTheme.champagneGoldDark,
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }
 }
 
-/// Slim banner shown to Students & CRs when their cohort timetable is marked provisional.
+/// Banner shown to Students & CRs when their cohort timetable is provisional.
 class _ProvisionalTimetableBanner extends StatelessWidget {
   const _ProvisionalTimetableBanner({required this.cohort});
 
@@ -359,42 +436,34 @@ class _ProvisionalTimetableBanner extends StatelessWidget {
             cohort.timetableVersionLabel!.trim().isNotEmpty
         ? ' · ${cohort.timetableVersionLabel!.trim()}'
         : '';
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.all(AppTokens.s16),
       decoration: BoxDecoration(
-        color: AppTheme.pendingStyle.background,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.pendingStyle.border),
+        color: AppTokens.warnWash,
+        borderRadius: BorderRadius.circular(AppTokens.rCard),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
+          const Icon(
             Icons.info_outline_rounded,
-            size: 17,
-            color: AppTheme.pendingStyle.foreground,
+            size: 18,
+            color: AppTokens.warn,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: AppTokens.s12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Provisional Timetable$versionSuffix',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.pendingStyle.foreground,
-                  ),
+                  style: AppTokens.label.copyWith(color: AppTokens.warn),
                 ),
-                const SizedBox(height: 2),
-                const Text(
+                const SizedBox(height: AppTokens.s4),
+                Text(
                   'Draft schedule published — rooms, timings, or TBA instructors may still be updated.',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: AppTheme.inkPrimary,
-                    height: 1.3,
-                  ),
+                  style: AppTokens.meta.copyWith(color: AppTokens.ink),
                 ),
               ],
             ),
@@ -418,56 +487,34 @@ class _ElectivePickerPromptCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppTokens.s16),
       decoration: BoxDecoration(
-        color: AppTheme.champagneGoldSoft,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.champagneGoldBorder),
+        color: AppTokens.goldWash,
+        borderRadius: BorderRadius.circular(AppTokens.rCard),
       ),
       child: Row(
         children: [
-          const Icon(
-            Icons.tune_rounded,
-            size: 19,
-            color: AppTheme.champagneGoldDark,
-          ),
-          const SizedBox(width: 10),
+          const Icon(Icons.tune_rounded, size: 20, color: AppTokens.goldDeep),
+          const SizedBox(width: AppTokens.s12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Choose Your Electives',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.inkPrimary,
-                  ),
-                ),
-                const SizedBox(height: 2),
+                const Text('Choose Your Electives', style: AppTokens.label),
+                const SizedBox(height: AppTokens.s4),
                 Text(
                   '$electiveCount cohort ${electiveCount == 1 ? 'elective is' : 'electives are'} shown. Select yours to filter your timetable.',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppTheme.inkSecondary,
-                    height: 1.3,
-                  ),
+                  style: AppTokens.caption.copyWith(color: AppTokens.inkSoft),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          FilledButton(
+          const SizedBox(width: AppTokens.s12),
+          KButton.primary(
+            label: 'Select',
+            expand: false,
+            height: AppTokens.touchMin,
             onPressed: onSelectElectives,
-            style: FilledButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: const Text(
-              'Select',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-            ),
           ),
         ],
       ),
@@ -475,7 +522,7 @@ class _ElectivePickerPromptCard extends StatelessWidget {
   }
 }
 
-/// Tightened, single-focus "Today's Commute Snapshot" card (Nielsen #1).
+/// Tactile single-focus "Today's Commute Snapshot" card (Nielsen #1).
 class _CommuteSnapshotCard extends StatelessWidget {
   const _CommuteSnapshotCard({
     required this.todaySessions,
@@ -507,7 +554,7 @@ class _CommuteSnapshotCard extends StatelessWidget {
     final rescheduledCount = todaySessions.where((s) => s.isRescheduled).length;
     final roomChangedCount = todaySessions.where((s) => s.isRoomChanged).length;
 
-    final nowUtc = DateTime.now().toUtc();
+    final nowUtc = DateTimeUtils.istWallToUtc(DateTimeUtils.nowIst());
     LectureSession? nextActive;
     for (final s in todaySessions) {
       if (_isEffectivelyActive(s) && s.endUtc.isAfter(nowUtc)) {
@@ -545,19 +592,10 @@ class _CommuteSnapshotCard extends StatelessWidget {
       headline = 'All lectures for today have finished.';
     }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppTheme.inkPrimary, Color(0xFF33312D)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: AppTheme.champagneGold.withValues(alpha: 0.45),
-        ),
-      ),
+    return KCard(
+      color: AppTokens.ink,
+      radius: AppTokens.rCard,
+      padding: const EdgeInsets.all(AppTokens.s16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -565,50 +603,43 @@ class _CommuteSnapshotCard extends StatelessWidget {
             children: [
               const Icon(
                 Icons.directions_bus_outlined,
-                color: AppTheme.champagneGold,
+                color: AppTokens.gold,
                 size: 16,
               ),
-              const SizedBox(width: 6),
-              const Text(
-                'Today',
-                style: TextStyle(
-                  color: Color(0xFFD6CFC2),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+              const SizedBox(width: AppTokens.s6),
+              Text(
+                'TODAY',
+                style: AppTokens.eyebrow.copyWith(
+                  color: AppTokens.canvas.withValues(alpha: 0.72),
                 ),
               ),
               const Spacer(),
               Text(
                 '$activeCount/${todaySessions.length} active',
-                style: const TextStyle(
-                  color: AppTheme.warmIvory,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: AppTokens.tabular(AppTokens.statusPill)
+                    .copyWith(color: AppTokens.canvas),
               ),
             ],
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: AppTokens.s8),
           Text(
             headline,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
+            style: AppTokens.tabular(AppTokens.body).copyWith(
               color: (todaySessions.isNotEmpty && activeCount == 0)
-                  ? const Color(0xFFFECACA)
-                  : AppTheme.pureWhite,
-              fontSize: 14,
+                  ? AppTokens.dangerWash
+                  : AppTokens.surface,
               fontWeight: FontWeight.w700,
             ),
           ),
           if (alertParts.isNotEmpty) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: AppTokens.s8),
             Text(
               'Updates: ${alertParts.join(' · ')}',
-              style: const TextStyle(
-                fontSize: 11.5,
+              style: AppTokens.caption.copyWith(
                 fontWeight: FontWeight.w700,
-                color: Color(0xFFF3D9A4),
+                color: AppTokens.gold,
               ),
             ),
           ],
@@ -618,7 +649,7 @@ class _CommuteSnapshotCard extends StatelessWidget {
   }
 }
 
-/// Pinned Non-Routine Lecture Reminder banner for Faculty (Nielsen #6 — Recognition over Recall).
+/// Pinned Non-Routine Lecture Reminder banner for Faculty (Nielsen #6).
 class _NonRoutineReminderBanner extends StatelessWidget {
   const _NonRoutineReminderBanner({
     required this.sessions,
@@ -633,38 +664,29 @@ class _NonRoutineReminderBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppTokens.s16),
       decoration: BoxDecoration(
-        color: AppTheme.champagneGoldSoft,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.champagneGoldBorder),
+        color: AppTokens.goldWash,
+        borderRadius: BorderRadius.circular(AppTokens.rCard),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Row(
             children: [
-              Icon(
-                Icons.push_pin_rounded,
-                size: 15,
-                color: AppTheme.champagneGoldDark,
-              ),
-              SizedBox(width: 6),
+              Icon(Icons.push_pin_rounded, size: 16, color: AppTokens.goldDeep),
+              SizedBox(width: AppTokens.s6),
               Expanded(
                 child: Text(
-                  'Non-Routine Reminder (Next 48h)',
+                  'NON-ROUTINE REMINDER (NEXT 48H)',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.champagneGoldDark,
-                  ),
+                  style: AppTokens.eyebrowGold,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppTokens.s8),
           ...sessions.take(3).map((s) {
             final course = service.courseById(s.activeCourseId);
             final room = service.roomById(s.roomId);
@@ -673,31 +695,33 @@ class _NonRoutineReminderBanner extends StatelessWidget {
                       ? '${course.code} · ${course.name}'
                       : course.code)
                 : '';
+            final pill = KStatusPill.fromLectureStatus(s.status);
             return InkWell(
               onTap: () => onTapSession(s),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(AppTokens.rChip),
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
+                padding: const EdgeInsets.symmetric(vertical: AppTokens.s6),
                 child: Row(
                   children: [
-                    StatusBadge.lecture(s.status, compact: true),
-                    const SizedBox(width: 8),
+                    if (pill != null) ...[
+                      pill,
+                      const SizedBox(width: AppTokens.s8),
+                    ],
                     Expanded(
                       child: Text(
                         '$courseText · ${DateTimeUtils.formatSlotSummary(s.sessionDate, s.startTime, s.endTime)} · ${room?.roomNumber ?? ''}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
+                        style: AppTokens.tabular(AppTokens.meta).copyWith(
+                          color: AppTokens.ink,
                           fontWeight: FontWeight.w600,
-                          color: AppTheme.inkPrimary,
                         ),
                       ),
                     ),
                     const Icon(
                       Icons.chevron_right_rounded,
-                      size: 17,
-                      color: AppTheme.inkMuted,
+                      size: 18,
+                      color: AppTokens.inkSoft,
                     ),
                   ],
                 ),
@@ -710,6 +734,8 @@ class _NonRoutineReminderBanner extends StatelessWidget {
   }
 }
 
+/// Tactile week row: 40px circular stone chevron buttons (inside 48px targets),
+/// tabular range label, and a "This week" pill.
 class _WeekSwitcherBar extends StatelessWidget {
   const _WeekSwitcherBar({
     required this.weekMonday,
@@ -731,45 +757,131 @@ class _WeekSwitcherBar extends StatelessWidget {
 
     return Row(
       children: [
-        IconButton.outlined(
-          visualDensity: VisualDensity.compact,
-          onPressed: onPrev,
+        _CircularWeekButton(
+          icon: Icons.chevron_left_rounded,
           tooltip: 'Previous week',
-          icon: const Icon(Icons.chevron_left_rounded, size: 19),
+          onTap: onPrev,
         ),
+        const SizedBox(width: AppTokens.s8),
         Expanded(
-          child: Center(
-            child: TextButton(
-              onPressed: onThisWeek,
-              child: Text(
-                rangeLabel,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.inkPrimary,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  rangeLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTokens.tabular(AppTokens.button),
                 ),
               ),
-            ),
+              const SizedBox(width: AppTokens.s8),
+              Semantics(
+                button: true,
+                label: 'Jump to this week',
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      onThisWeek();
+                    },
+                    customBorder: const StadiumBorder(),
+                    splashColor: AppTokens.splashGold,
+                    highlightColor: Colors.transparent,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: AppTokens.touchMin,
+                      ),
+                      child: Center(
+                        widthFactor: 1,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppTokens.s12,
+                            vertical: AppTokens.s6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTokens.goldWash,
+                            borderRadius: BorderRadius.circular(
+                              AppTokens.rStadium,
+                            ),
+                          ),
+                          child: Text(
+                            'This week',
+                            maxLines: 1,
+                            style: AppTokens.statusPill.copyWith(
+                              color: AppTokens.goldDeep,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        TextButton(
-          onPressed: onThisWeek,
-          child: const Text(
-            'This Week',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-          ),
-        ),
-        IconButton.outlined(
-          visualDensity: VisualDensity.compact,
-          onPressed: onNext,
+        const SizedBox(width: AppTokens.s8),
+        _CircularWeekButton(
+          icon: Icons.chevron_right_rounded,
           tooltip: 'Next week',
-          icon: const Icon(Icons.chevron_right_rounded, size: 19),
+          onTap: onNext,
         ),
       ],
     );
   }
 }
 
+class _CircularWeekButton extends StatelessWidget {
+  const _CircularWeekButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          customBorder: const CircleBorder(),
+          splashColor: AppTokens.splashGold,
+          highlightColor: Colors.transparent,
+          child: SizedBox(
+            width: AppTokens.touchMin,
+            height: AppTokens.touchMin,
+            child: Center(
+              child: Container(
+                width: AppTokens.weekNavButtonSize,
+                height: AppTokens.weekNavButtonSize,
+                decoration: const BoxDecoration(
+                  color: AppTokens.stone,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 22, color: AppTokens.ink),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 6-day Mon–Sat horizontal pill strip with 6px gaps (~48x64), tabular dates,
+/// 1.5px goldDeep ring for Today, 4px session dots, and scale 1.04 -> 1 pop.
 class _DaySelectorStrip extends StatelessWidget {
   const _DaySelectorStrip({
     required this.weekMonday,
@@ -798,77 +910,166 @@ class _DaySelectorStrip extends StatelessWidget {
 
         return Expanded(
           child: Padding(
-            padding: EdgeInsets.only(right: index < 5 ? 6 : 0),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
+            padding: EdgeInsets.only(right: index < 5 ? AppTokens.s6 : 0),
+            child: _DayPill(
+              day: day,
+              isSelected: isSelected,
+              isToday: isToday,
+              hasSessions: count > 0,
+              hasAlert: hasAlert,
               onTap: () => onSelectDay(day),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: BoxDecoration(
-                  color: isSelected ? AppTheme.inkPrimary : AppTheme.pureWhite,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: isSelected
-                        ? AppTheme.inkPrimary
-                        : (isToday
-                              ? AppTheme.champagneGold
-                              : AppTheme.cardBorder),
-                    width: isToday && !isSelected ? 1.5 : 1,
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    Text(
-                      DateTimeUtils.weekdayShort(day.weekday),
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: isSelected
-                            ? const Color(0xFFD6CFC2)
-                            : AppTheme.inkMuted,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${day.day}',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: isSelected
-                            ? AppTheme.pureWhite
-                            : AppTheme.inkPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: count == 0
-                                ? Colors.transparent
-                                : hasAlert
-                                ? (isSelected
-                                      ? const Color(0xFFF3D9A4)
-                                      : AppTheme.pendingStyle.foreground)
-                                : (isSelected
-                                      ? AppTheme.champagneGold
-                                      : AppTheme.champagneGoldDark),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
             ),
           ),
         );
       }),
+    );
+  }
+}
+
+class _DayPill extends StatefulWidget {
+  const _DayPill({
+    required this.day,
+    required this.isSelected,
+    required this.isToday,
+    required this.hasSessions,
+    required this.hasAlert,
+    required this.onTap,
+  });
+
+  final DateTime day;
+  final bool isSelected;
+  final bool isToday;
+  final bool hasSessions;
+  final bool hasAlert;
+  final VoidCallback onTap;
+
+  @override
+  State<_DayPill> createState() => _DayPillState();
+}
+
+class _DayPillState extends State<_DayPill>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _popController;
+  late final Animation<double> _popScale;
+
+  @override
+  void initState() {
+    super.initState();
+    _popController = AnimationController(
+      vsync: this,
+      duration: AppMotion.fast,
+      value: 1,
+    );
+    _popScale = Tween<double>(begin: AppTokens.dayPillPopScale, end: 1.0)
+        .animate(
+          CurvedAnimation(parent: _popController, curve: AppMotion.fastCurve),
+        );
+  }
+
+  @override
+  void didUpdateWidget(covariant _DayPill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isSelected && !oldWidget.isSelected) {
+      if (AppMotion.isReduced(context)) {
+        _popController.value = 1;
+      } else {
+        _popController.forward(from: 0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _popController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dayShort = DateTimeUtils.weekdayShort(widget.day.weekday)
+        .toUpperCase();
+    final dotColor = !widget.hasSessions
+        ? Colors.transparent
+        : widget.isSelected
+        ? AppTokens.gold
+        : widget.hasAlert
+        ? AppTokens.warn
+        : AppTokens.inkSoft;
+
+    return Semantics(
+      button: true,
+      selected: widget.isSelected,
+      label:
+          '${DateTimeUtils.formatCampusDate(widget.day)}${widget.isToday ? ', Today' : ''}',
+      child: ScaleTransition(
+        scale: _popScale,
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: BorderRadius.circular(AppTokens.rDayPill),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              widget.onTap();
+            },
+            borderRadius: BorderRadius.circular(AppTokens.rDayPill),
+            splashColor: AppTokens.splashGold,
+            highlightColor: Colors.transparent,
+            child: AnimatedContainer(
+              duration: AppMotion.duration(context, AppMotion.fast),
+              curve: AppMotion.fastCurve,
+              constraints: const BoxConstraints(
+                minHeight: AppTokens.dayPillHeight,
+              ),
+              padding: const EdgeInsets.symmetric(vertical: AppTokens.s8),
+              decoration: BoxDecoration(
+                color: widget.isSelected ? AppTokens.ink : AppTokens.surface,
+                borderRadius: BorderRadius.circular(AppTokens.rDayPill),
+                border: widget.isToday && !widget.isSelected
+                    ? Border.all(
+                        color: AppTokens.goldDeep,
+                        width: AppTokens.focusBorderWidth,
+                      )
+                    : null,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    dayShort,
+                    maxLines: 1,
+                    style: AppTokens.eyebrow.copyWith(
+                      color: widget.isSelected
+                          ? AppTokens.canvas.withValues(alpha: 0.72)
+                          : AppTokens.inkSoft,
+                    ),
+                  ),
+                  const SizedBox(height: AppTokens.s4),
+                  Text(
+                    '${widget.day.day}',
+                    maxLines: 1,
+                    style: AppTokens.dayNumber.copyWith(
+                      color: widget.isSelected
+                          ? AppTokens.canvas
+                          : AppTokens.ink,
+                    ),
+                  ),
+                  const SizedBox(height: AppTokens.s4),
+                  Container(
+                    width: AppTokens.dotSm,
+                    height: AppTokens.dotSm,
+                    decoration: BoxDecoration(
+                      color: dotColor,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

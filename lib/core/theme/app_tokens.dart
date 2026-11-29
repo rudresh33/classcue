@@ -158,6 +158,13 @@ class AppTokens {
   static const double emptyMaxTextWidth = 280;
   static const double emptyShiftUp = 24;
   static const double splashLockupWidth = 220;
+  static const double appBarEmblemSize = 28;
+  static const double authEmblemSize = 72;
+  static const double authEmblemCompactSize = 48;
+  static const double weekNavButtonSize = 40;
+  static const double dayPillHeight = 64;
+  static const double rDayPill = 16;
+  static const double dayPillPopScale = 1.04;
 
   // ---------------------------------------------------------------------------
   // Typography tokens (Fraunces + Manrope bundled in assets/fonts)

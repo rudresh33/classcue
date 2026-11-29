@@ -1,9 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/models.dart';
-import '../theme/app_theme.dart';
+import '../theme/app_tokens.dart';
 
-/// Compact role + cohort/batch chip displayed in the top AppBar and Profile Sheet.
+/// Compact warm gold role + cohort/batch pill displayed in the top AppBar and
+/// Profile Sheet.
 class RoleBadge extends StatelessWidget {
   const RoleBadge({super.key, required this.profile, this.cohort, this.onTap});
 
@@ -28,68 +30,61 @@ class RoleBadge extends StatelessWidget {
     return 'Admin · GBS';
   }
 
-  ({Color fg, Color bg, Color border}) get _palette {
-    switch (profile.role) {
-      case 'faculty':
-        return (
-          fg: AppTheme.champagneGoldDark,
-          bg: AppTheme.champagneGoldSoft,
-          border: AppTheme.champagneGoldBorder,
-        );
-      case 'cr':
-        return (
-          fg: AppTheme.coveredStyle.foreground,
-          bg: AppTheme.coveredStyle.background,
-          border: AppTheme.coveredStyle.border,
-        );
-      case 'admin':
-        return (
-          fg: AppTheme.warmTerracotta,
-          bg: AppTheme.warmTerracottaSoft,
-          border: AppTheme.warmTerracottaBorder,
-        );
-      default:
-        return (
-          fg: AppTheme.rescheduledStyle.foreground,
-          bg: AppTheme.rescheduledStyle.background,
-          border: AppTheme.rescheduledStyle.border,
-        );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final p = _palette;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(999),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: p.bg,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: p.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                _label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: p.fg,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+    final pill = Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTokens.s12,
+        vertical: AppTokens.s6,
+      ),
+      decoration: BoxDecoration(
+        color: AppTokens.goldWash,
+        borderRadius: BorderRadius.circular(AppTokens.rStadium),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              _label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTokens.statusPill.copyWith(color: AppTokens.goldDeep),
             ),
-            if (onTap != null) ...[
-              const SizedBox(width: 3),
-              Icon(Icons.expand_more_rounded, size: 15, color: p.fg),
-            ],
+          ),
+          if (onTap != null) ...[
+            const SizedBox(width: AppTokens.s4),
+            const Icon(
+              Icons.expand_more_rounded,
+              size: 16,
+              color: AppTokens.goldDeep,
+            ),
           ],
+        ],
+      ),
+    );
+
+    if (onTap == null) {
+      return Semantics(label: _label, child: pill);
+    }
+
+    return Semantics(
+      button: true,
+      label: 'Account and role: $_label',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap!();
+          },
+          customBorder: const StadiumBorder(),
+          splashColor: AppTokens.splashGold,
+          highlightColor: Colors.transparent,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: AppTokens.touchMin),
+            child: Center(widthFactor: 1, child: pill),
+          ),
         ),
       ),
     );

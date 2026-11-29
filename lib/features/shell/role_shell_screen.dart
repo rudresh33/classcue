@@ -1,8 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/widgets/widgets.dart';
 import '../admin/admin_tools_tab.dart';
 import '../auth/auth_provider.dart';
@@ -30,9 +34,9 @@ class _TabSpec {
   final int badgeCount;
 }
 
-/// Role-aware application shell wrapping all tabs inside `MobileShellFrame`
-/// with the shared Top AppBar (`ClassCue`, `RoleBadge`, Profile Sheet trigger)
-/// and role-specific bottom `NavigationBar`.
+/// Role-aware application shell with airy editorial AppBar, scroll-reactive
+/// hairline, live tab crossfade/rise transitions, and a floating capsule dock
+/// engineered for 360px phones and Android 3-button / gesture navigation.
 class RoleShellScreen extends StatefulWidget {
   const RoleShellScreen({super.key, required this.roleKey});
 
@@ -46,6 +50,7 @@ class _RoleShellScreenState extends State<RoleShellScreen>
     with WidgetsBindingObserver {
   int _selectedIndex = 0;
   int _openChangeLogTick = 0;
+  bool _isScrolledUnder = false;
 
   @override
   void initState() {
@@ -72,6 +77,7 @@ class _RoleShellScreenState extends State<RoleShellScreen>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.roleKey != widget.roleKey) {
       _selectedIndex = 0;
+      _isScrolledUnder = false;
     }
   }
 
@@ -80,7 +86,27 @@ class _RoleShellScreenState extends State<RoleShellScreen>
     setState(() {
       _selectedIndex = alertsTabIndex;
       _openChangeLogTick++;
+      _isScrolledUnder = false;
     });
+  }
+
+  void _selectTab(int idx) {
+    if (_selectedIndex == idx) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _selectedIndex = idx;
+      _isScrolledUnder = false;
+    });
+  }
+
+  bool _handleScroll(ScrollNotification notification) {
+    if (notification.depth == 0 && notification.metrics.axis == Axis.vertical) {
+      final next = notification.metrics.pixels > 2;
+      if (next != _isScrolledUnder) {
+        setState(() => _isScrolledUnder = next);
+      }
+    }
+    return false;
   }
 
   @override
@@ -92,7 +118,10 @@ class _RoleShellScreenState extends State<RoleShellScreen>
 
     if (profile == null) {
       return const MobileShellFrame(
-        child: Scaffold(body: Center(child: CircularProgressIndicator())),
+        child: Scaffold(
+          backgroundColor: AppTokens.canvas,
+          body: Center(child: CircularProgressIndicator()),
+        ),
       );
     }
 
@@ -106,34 +135,46 @@ class _RoleShellScreenState extends State<RoleShellScreen>
     );
 
     final safeIndex = _selectedIndex.clamp(0, tabs.length - 1);
-    final badgeMaxWidth = (MediaQuery.sizeOf(context).width * 0.52).clamp(
-      130.0,
-      210.0,
-    );
+    final media = MediaQuery.of(context);
+    final keyboardOpen = media.viewInsets.bottom > 0;
+    final safeBottom = media.viewPadding.bottom;
+    final dockBottomSpace =
+        AppTokens.dockHeight +
+        AppTokens.dockMarginBottom +
+        safeBottom +
+        AppTokens.s16;
+
+    final badgeMaxWidth = (media.size.width * 0.5).clamp(124.0, 204.0);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: AppTheme.systemUiOverlayStyle,
       child: MobileShellFrame(
         child: Scaffold(
+          backgroundColor: AppTokens.canvas,
           appBar: AppBar(
-            titleSpacing: 14,
+            backgroundColor: AppTokens.canvas,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            titleSpacing: AppTokens.screenPadding,
             title: const Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                BrandLogo(size: 28, borderRadius: 7, padding: 2),
-                SizedBox(width: 9),
+                BrandMark.emblem(AppTokens.appBarEmblemSize),
+                SizedBox(width: AppTokens.s8 + 2),
                 Flexible(
                   child: Text(
                     'ClassCue',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    style: AppTokens.brandWordmark,
                   ),
                 ),
               ],
             ),
             actions: [
               Padding(
-                padding: const EdgeInsets.only(right: 12),
+                padding: const EdgeInsets.only(right: AppTokens.s16),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: badgeMaxWidth),
                   child: RoleBadge(
@@ -144,35 +185,59 @@ class _RoleShellScreenState extends State<RoleShellScreen>
                 ),
               ),
             ],
-            bottom: const PreferredSize(
-              preferredSize: Size.fromHeight(1),
-              child: Divider(height: 1),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(AppTokens.hairlineWidth),
+              child: AnimatedContainer(
+                duration: AppMotion.duration(context, AppMotion.fast),
+                curve: AppMotion.fastCurve,
+                height: AppTokens.hairlineWidth,
+                color: _isScrolledUnder
+                    ? AppTokens.hairline
+                    : Colors.transparent,
+              ),
             ),
           ),
-          body: IndexedStack(
-            index: safeIndex,
-            children: tabs.map((t) => t.page).toList(),
-          ),
-          bottomNavigationBar: DecoratedBox(
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: AppTheme.cardBorder)),
-            ),
-            child: NavigationBar(
-              selectedIndex: safeIndex,
-              onDestinationSelected: (idx) =>
-                  setState(() => _selectedIndex = idx),
-              destinations: tabs.map((t) {
-                return NavigationDestination(
-                  icon: _BadgedIcon(icon: t.icon, count: t.badgeCount),
-                  selectedIcon: _BadgedIcon(
-                    icon: t.selectedIcon,
-                    count: t.badgeCount,
-                    selected: true,
+          body: Stack(
+            children: [
+              // Override MediaQuery bottom padding so tab bodies and inner
+              // SafeAreas always clear the floating capsule dock cleanly.
+              NotificationListener<ScrollNotification>(
+                onNotification: _handleScroll,
+                child: MediaQuery(
+                  data: media.copyWith(
+                    padding: media.padding.copyWith(
+                      bottom: keyboardOpen
+                          ? media.padding.bottom
+                          : dockBottomSpace,
+                    ),
                   ),
-                  label: t.label,
-                );
-              }).toList(),
-            ),
+                  child: IndexedStack(
+                    index: safeIndex,
+                    children: [
+                      for (var i = 0; i < tabs.length; i++)
+                        _TabPageMotion(
+                          active: i == safeIndex,
+                          child: tabs[i].page,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Floating capsule dock + 28px warm ivory gradient scrim
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: _FloatingCapsuleDock(
+                  tabs: tabs,
+                  selectedIndex: safeIndex,
+                  keyboardOpen: keyboardOpen,
+                  safeBottom: safeBottom,
+                  onSelect: _selectTab,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -275,11 +340,308 @@ class _RoleShellScreenState extends State<RoleShellScreen>
   }
 }
 
-class _BadgedIcon extends StatelessWidget {
-  const _BadgedIcon({
+/// Crossfades and rises the newly selected tab by 12px while preserving every
+/// tab's scroll position and state inside `IndexedStack`.
+class _TabPageMotion extends StatefulWidget {
+  const _TabPageMotion({required this.active, required this.child});
+
+  final bool active;
+  final Widget child;
+
+  @override
+  State<_TabPageMotion> createState() => _TabPageMotionState();
+}
+
+class _TabPageMotionState extends State<_TabPageMotion>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _progress;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: AppMotion.base,
+      reverseDuration: AppMotion.exit,
+      value: widget.active ? 1 : 0,
+    );
+    _progress = CurvedAnimation(
+      parent: _controller,
+      curve: AppMotion.baseCurve,
+      reverseCurve: AppMotion.exitCurve,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _TabPageMotion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active != oldWidget.active) {
+      if (AppMotion.isReduced(context)) {
+        _controller.value = widget.active ? 1 : 0;
+      } else if (widget.active) {
+        _controller.forward(from: 0);
+      } else {
+        _controller.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (AppMotion.isReduced(context)) {
+      return widget.child;
+    }
+    return FadeTransition(
+      opacity: _progress,
+      child: AnimatedBuilder(
+        animation: _progress,
+        builder: (context, child) {
+          return Transform.translate(
+            offset: Offset(0, AppMotion.enterRisePx * (1 - _progress.value)),
+            child: child,
+          );
+        },
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Floating capsule bottom navigation bar with morphing ink active pill,
+/// 28px canvas scrim, and automatic slide-down hiding when the keyboard opens.
+class _FloatingCapsuleDock extends StatefulWidget {
+  const _FloatingCapsuleDock({
+    required this.tabs,
+    required this.selectedIndex,
+    required this.keyboardOpen,
+    required this.safeBottom,
+    required this.onSelect,
+  });
+
+  final List<_TabSpec> tabs;
+  final int selectedIndex;
+  final bool keyboardOpen;
+  final double safeBottom;
+  final ValueChanged<int> onSelect;
+
+  @override
+  State<_FloatingCapsuleDock> createState() => _FloatingCapsuleDockState();
+}
+
+class _FloatingCapsuleDockState extends State<_FloatingCapsuleDock>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _visibilityController;
+  late final Animation<Offset> _slide;
+  late final Animation<double> _fade;
+
+  @override
+  void initState() {
+    super.initState();
+    _visibilityController = AnimationController(
+      vsync: this,
+      duration: AppMotion.fast,
+      value: widget.keyboardOpen ? 0 : 1,
+    );
+    final curved = CurvedAnimation(
+      parent: _visibilityController,
+      curve: AppMotion.fastCurve,
+      reverseCurve: AppMotion.exitCurve,
+    );
+    _slide = Tween<Offset>(
+      begin: const Offset(0, 1.25),
+      end: Offset.zero,
+    ).animate(curved);
+    _fade = Tween<double>(begin: 0, end: 1).animate(curved);
+  }
+
+  @override
+  void didUpdateWidget(covariant _FloatingCapsuleDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.keyboardOpen != oldWidget.keyboardOpen) {
+      if (AppMotion.isReduced(context)) {
+        _visibilityController.value = widget.keyboardOpen ? 0 : 1;
+      } else if (widget.keyboardOpen) {
+        _visibilityController.reverse();
+      } else {
+        _visibilityController.forward();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _visibilityController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomMargin = math.max(
+      AppTokens.dockMarginBottom,
+      widget.safeBottom,
+    );
+
+    return IgnorePointer(
+      ignoring: widget.keyboardOpen,
+      child: SlideTransition(
+        position: _slide,
+        child: FadeTransition(
+          opacity: _fade,
+          child: Stack(
+            alignment: Alignment.bottomCenter,
+            children: [
+              // 28px canvas -> transparent gradient scrim behind the dock
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: const [0, 0.35, 1],
+                        colors: [
+                          AppTokens.canvas.withValues(alpha: 0),
+                          AppTokens.canvas.withValues(alpha: 0.92),
+                          AppTokens.canvas,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  AppTokens.dockMarginHorizontal,
+                  AppTokens.dockScrimHeight - AppTokens.s24 + AppTokens.s4,
+                  AppTokens.dockMarginHorizontal,
+                  bottomMargin,
+                ),
+                child: Container(
+                  height: AppTokens.dockHeight,
+                  padding: const EdgeInsets.symmetric(horizontal: AppTokens.s8),
+                  decoration: BoxDecoration(
+                    color: AppTokens.surface,
+                    borderRadius: BorderRadius.circular(AppTokens.rDock),
+                    boxShadow: AppTokens.elev2,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (var i = 0; i < widget.tabs.length; i++)
+                        _DockItem(
+                          spec: widget.tabs[i],
+                          selected: i == widget.selectedIndex,
+                          onTap: () => widget.onSelect(i),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DockItem extends StatelessWidget {
+  const _DockItem({
+    required this.spec,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final _TabSpec spec;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final iconWidget = _DockBadgedIcon(
+      icon: selected ? spec.selectedIcon : spec.icon,
+      count: spec.badgeCount,
+      selected: selected,
+    );
+
+    final item = Semantics(
+      button: true,
+      selected: selected,
+      label: spec.badgeCount > 0
+          ? '${spec.label}, ${spec.badgeCount} unread'
+          : spec.label,
+      child: Material(
+        type: MaterialType.transparency,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const StadiumBorder(),
+          splashColor: AppTokens.splashGold,
+          highlightColor: Colors.transparent,
+          child: AnimatedContainer(
+            duration: AppMotion.duration(context, AppMotion.emphasized),
+            curve: AppMotion.emphasizedCurve,
+            constraints: const BoxConstraints(
+              minWidth: AppTokens.touchMin,
+              minHeight: AppTokens.touchMin,
+            ),
+            padding: EdgeInsets.symmetric(
+              horizontal: selected ? AppTokens.s16 : AppTokens.s12,
+              vertical: AppTokens.s12 - 2,
+            ),
+            decoration: ShapeDecoration(
+              color: selected ? AppTokens.ink : Colors.transparent,
+              shape: const StadiumBorder(),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                iconWidget,
+                AnimatedSize(
+                  duration: AppMotion.duration(context, AppMotion.emphasized),
+                  curve: AppMotion.emphasizedCurve,
+                  child: selected
+                      ? Padding(
+                          padding: const EdgeInsets.only(left: AppTokens.s8),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 112),
+                            child: Text(
+                              spec.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTokens.label.copyWith(
+                                color: AppTokens.canvas,
+                              ),
+                            ),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return selected ? Flexible(child: item) : item;
+  }
+}
+
+class _DockBadgedIcon extends StatelessWidget {
+  const _DockBadgedIcon({
     required this.icon,
     required this.count,
-    this.selected = false,
+    required this.selected,
   });
 
   final IconData icon;
@@ -290,9 +652,32 @@ class _BadgedIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final iconWidget = Icon(
       icon,
-      color: selected ? AppTheme.inkPrimary : AppTheme.inkMuted,
+      size: selected ? 22 : 24,
+      color: selected ? AppTokens.gold : AppTokens.inkSoft,
     );
     if (count <= 0) return iconWidget;
-    return Badge.count(count: count, maxCount: 99, child: iconWidget);
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        iconWidget,
+        Positioned(
+          top: -3,
+          right: -5,
+          child: Container(
+            width: AppTokens.s8 + 1,
+            height: AppTokens.s8 + 1,
+            decoration: BoxDecoration(
+              color: AppTokens.danger,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: selected ? AppTokens.ink : AppTokens.surface,
+                width: 1.5,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }

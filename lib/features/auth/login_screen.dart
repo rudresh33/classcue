@@ -3,14 +3,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/models.dart';
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/widgets.dart';
 import 'auth_provider.dart';
 
 enum _AuthMode { signIn, signUp }
 
-/// Production-ready Login + Student Self Sign-Up screen (zero hardcoded demo accounts).
+/// Tactile Editorial Login + Student Self Sign-Up screen (zero hardcoded demo accounts).
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -98,8 +100,10 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     if (_selectedCohortId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select your cohort / semester.')),
+      showKSnack(
+        context,
+        'Please select your cohort / semester.',
+        isError: true,
       );
       return;
     }
@@ -121,93 +125,106 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: AppTheme.systemUiOverlayStyle,
       child: MobileShellFrame(
         child: Scaffold(
-          backgroundColor: AppTheme.warmIvory,
+          backgroundColor: AppTokens.canvas,
           body: SafeArea(
-            child: SingleChildScrollView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 8),
-                  // KYUJUSAN 93 editorial crest
-                  const Center(
-                    child: BrandLogo(
-                      size: 84,
-                      borderRadius: 20,
-                      padding: 6,
-                      showShadow: true,
-                    ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.fromLTRB(
+                    AppTokens.screenPadding,
+                    keyboardOpen ? AppTokens.s12 : AppTokens.s24,
+                    AppTokens.screenPadding,
+                    AppTokens.s16,
                   ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'ClassCue',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 27,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.inkPrimary,
-                      letterSpacing: -0.6,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'by KYUJUSAN 93 · Goa Business School, Goa University',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.inkMuted,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Sign In / Create Account toggle
-                  SegmentedButton<_AuthMode>(
-                    segments: const [
-                      ButtonSegment(
-                        value: _AuthMode.signIn,
-                        label: Text(
-                          'Sign In',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        icon: Icon(Icons.login_rounded, size: 16),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: (constraints.maxHeight - AppTokens.s40).clamp(
+                        0.0,
+                        double.infinity,
                       ),
-                      ButtonSegment(
-                        value: _AuthMode.signUp,
-                        label: Text(
-                          'Create Account',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Compressing brand hero
+                            AnimatedSize(
+                              duration: AppMotion.duration(
+                                context,
+                                AppMotion.base,
+                              ),
+                              curve: AppMotion.baseCurve,
+                              alignment: Alignment.topCenter,
+                              child: Column(
+                                children: [
+                                  BrandMark.emblem(
+                                    keyboardOpen
+                                        ? AppTokens.authEmblemCompactSize
+                                        : AppTokens.authEmblemSize,
+                                  ),
+                                  SizedBox(
+                                    height: keyboardOpen
+                                        ? AppTokens.s8
+                                        : AppTokens.s12,
+                                  ),
+                                  Text(
+                                    'ClassCue',
+                                    textAlign: TextAlign.center,
+                                    style: keyboardOpen
+                                        ? AppTokens.title
+                                        : AppTokens.display,
+                                  ),
+                                  const SizedBox(height: AppTokens.s4),
+                                  const Text(
+                                    'BY KYUJUSAN 93',
+                                    textAlign: TextAlign.center,
+                                    style: AppTokens.eyebrow,
+                                  ),
+                                  if (!keyboardOpen)
+                                    const BrandDivider(
+                                      verticalPadding: AppTokens.s16,
+                                    )
+                                  else
+                                    const SizedBox(height: AppTokens.s12),
+                                ],
+                              ),
+                            ),
+
+                            // Single pure-white editorial auth card
+                            if (_pendingConfirmationEmail != null)
+                              _buildConfirmationCard()
+                            else
+                              _buildAuthCard(auth),
+                          ],
                         ),
-                        icon: Icon(Icons.person_add_outlined, size: 16),
-                      ),
-                    ],
-                    selected: {_mode},
-                    showSelectedIcon: false,
-                    onSelectionChanged: (sel) => _switchMode(sel.first),
-                  ),
-                  const SizedBox(height: 16),
 
-                  if (_pendingConfirmationEmail != null)
-                    _buildConfirmationCard()
-                  else
-                    _buildAuthFormCard(auth),
-
-                  const SizedBox(height: 20),
-                  const Text(
-                    'IMC-704 · Design Thinking & Data-Driven App Development',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 11.5, color: AppTheme.inkMuted),
+                        const Padding(
+                          padding: EdgeInsets.only(
+                            top: AppTokens.s24,
+                            bottom: AppTokens.s8,
+                          ),
+                          child: Text(
+                            'IMC-704 · Design Thinking & Data-Driven App Development',
+                            textAlign: TextAlign.center,
+                            style: AppTokens.eyebrow,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
-              ),
+                );
+              },
             ),
           ),
         ),
@@ -216,303 +233,141 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _buildConfirmationCard() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: AppTheme.scheduledStyle.background,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppTheme.scheduledStyle.border),
-                ),
-                child: Icon(
-                  Icons.mark_email_read_outlined,
-                  size: 26,
-                  color: AppTheme.scheduledStyle.foreground,
-                ),
+    return KCard(
+      radius: AppTokens.rHero,
+      padding: const EdgeInsets.all(AppTokens.s24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 56,
+              height: 56,
+              decoration: const BoxDecoration(
+                color: AppTokens.successWash,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.mark_email_read_outlined,
+                size: 28,
+                color: AppTokens.success,
               ),
             ),
-            const SizedBox(height: 14),
-            const Text(
-              'Verify Your Email',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.inkPrimary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'We sent a verification link to $_pendingConfirmationEmail. Open the link to confirm your campus account, then return here to sign in.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 13,
-                color: AppTheme.inkSecondary,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 18),
-            FilledButton(
-              onPressed: () {
-                setState(() {
-                  _pendingConfirmationEmail = null;
-                  _mode = _AuthMode.signIn;
-                  _passwordCtrl.clear();
-                });
-              },
-              child: const Text('Back to Sign In'),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: AppTokens.s16),
+          const Text(
+            'Verify Your Email',
+            textAlign: TextAlign.center,
+            style: AppTokens.emptyTitle,
+          ),
+          const SizedBox(height: AppTokens.s8),
+          Text(
+            'We sent a verification link to $_pendingConfirmationEmail. Open the link to confirm your campus account, then return here to sign in.',
+            textAlign: TextAlign.center,
+            style: AppTokens.bodySmall,
+          ),
+          const SizedBox(height: AppTokens.s20),
+          KButton.primary(
+            label: 'Back to Sign in',
+            onPressed: () {
+              setState(() {
+                _pendingConfirmationEmail = null;
+                _mode = _AuthMode.signIn;
+                _passwordCtrl.clear();
+              });
+            },
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildAuthFormCard(AuthProvider auth) {
+  Widget _buildAuthCard(AuthProvider auth) {
     final isSignUp = _mode == _AuthMode.signUp;
+    final slideDir = isSignUp ? 1.0 : -1.0;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Form(
-          key: _formKey,
+    return KCard(
+      radius: AppTokens.rHero,
+      padding: const EdgeInsets.all(AppTokens.s24),
+      child: Form(
+        key: _formKey,
+        child: AutofillGroup(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                isSignUp
-                    ? 'Create your student account'
-                    : 'Sign in to your campus account',
-                style: const TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.inkPrimary,
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              if (isSignUp) ...[
-                TextFormField(
-                  controller: _fullNameCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: 'Full Name',
-                    hintText: 'e.g. Aarav Naik',
-                    prefixIcon: Icon(Icons.person_outline_rounded),
+              KSegmented<_AuthMode>(
+                options: const [
+                  KSegmentOption(value: _AuthMode.signIn, label: 'Sign in'),
+                  KSegmentOption(
+                    value: _AuthMode.signUp,
+                    label: 'Create account',
                   ),
-                  validator: (v) {
-                    final trimmed = v?.trim() ?? '';
-                    if (trimmed.length < 2) {
-                      return 'Enter your full name (min 2 characters)';
-                    }
-                    if (trimmed.length > 100) {
-                      return 'Name must be 100 characters or fewer';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 12),
-              ],
-
-              TextFormField(
-                controller: _emailCtrl,
-                keyboardType: TextInputType.emailAddress,
-                autofillHints: const [AutofillHints.email],
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'Email Address',
-                  hintText: 'name@unigoa.ac.in',
-                  prefixIcon: Icon(Icons.mail_outline_rounded),
-                ),
-                validator: (v) {
-                  final trimmed = v?.trim() ?? '';
-                  if (trimmed.isEmpty) {
-                    return 'Enter your email address';
-                  }
-                  if (!_emailRegex.hasMatch(trimmed)) {
-                    return 'Enter a valid email address (no spaces)';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-
-              TextFormField(
-                controller: _passwordCtrl,
-                obscureText: _obscurePassword,
-                autofillHints: [
-                  isSignUp ? AutofillHints.newPassword : AutofillHints.password,
                 ],
-                textInputAction: isSignUp
-                    ? TextInputAction.next
-                    : TextInputAction.done,
-                onFieldSubmitted: isSignUp ? null : (_) => _submit(),
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  helperText: isSignUp ? 'Minimum 6 characters' : null,
-                  prefixIcon: const Icon(Icons.lock_outline_rounded),
-                  suffixIcon: IconButton(
-                    tooltip: _obscurePassword
-                        ? 'Show password'
-                        : 'Hide password',
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                    ),
-                    onPressed: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
-                  ),
-                ),
-                validator: (v) {
-                  if (v == null || v.isEmpty) {
-                    return 'Enter your password';
-                  }
-                  if (isSignUp && v.length < 6) {
-                    return 'Password must be at least 6 characters';
-                  }
-                  return null;
-                },
+                value: _mode,
+                onChanged: _switchMode,
               ),
+              const SizedBox(height: AppTokens.s20),
 
-              if (isSignUp) ...[
-                const SizedBox(height: 12),
-                if (_loadingCohorts)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                        SizedBox(width: 8),
-                        Text(
-                          'Loading active cohorts...',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: AppTheme.inkMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else if (_cohortsError != null)
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppTheme.cancelledStyle.background,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppTheme.cancelledStyle.border),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _cohortsError!,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.cancelledStyle.foreground,
+              AnimatedSize(
+                duration: AppMotion.duration(context, AppMotion.base),
+                curve: AppMotion.baseCurve,
+                alignment: Alignment.topCenter,
+                child: AnimatedSwitcher(
+                  duration: AppMotion.duration(context, AppMotion.base),
+                  reverseDuration: AppMotion.duration(context, AppMotion.exit),
+                  switchInCurve: AppMotion.baseCurve,
+                  switchOutCurve: AppMotion.exitCurve,
+                  transitionBuilder: (child, animation) {
+                    if (AppMotion.isReduced(context)) return child;
+                    return FadeTransition(
+                      opacity: animation,
+                      child: AnimatedBuilder(
+                        animation: animation,
+                        builder: (context, inner) {
+                          return Transform.translate(
+                            offset: Offset(
+                              slideDir *
+                                  AppMotion.daySlidePx *
+                                  (1 - animation.value),
+                              0,
                             ),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: _loadSignupCohorts,
-                          child: const Text('Retry'),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  DropdownButtonFormField<String>(
-                    key: ValueKey('signup_cohort_$_selectedCohortId'),
-                    initialValue: _selectedCohortId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Cohort / Semester',
-                      prefixIcon: Icon(Icons.school_outlined),
-                    ),
-                    items: _cohorts
-                        .map(
-                          (c) => DropdownMenuItem(
-                            value: c.id,
-                            child: Text(
-                              '${c.name} (${c.code})',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) => setState(() => _selectedCohortId = v),
-                    validator: (v) =>
-                        v == null ? 'Select your cohort / semester' : null,
-                  ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Lab Batch',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.inkPrimary,
+                            child: inner,
+                          );
+                        },
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: KeyedSubtree(
+                    key: ValueKey(_mode),
+                    child: _buildModeFields(isSignUp),
                   ),
                 ),
-                const SizedBox(height: 6),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'B1', label: Text('Batch B1')),
-                    ButtonSegment(value: 'B2', label: Text('Batch B2')),
-                  ],
-                  selected: {_labBatch},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (sel) =>
-                      setState(() => _labBatch = sel.first),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'New accounts start as Students. Faculty & CR roles are enabled by the Programme Admin.',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: AppTheme.inkMuted,
-                    height: 1.35,
-                  ),
-                ),
-              ],
+              ),
 
               if (auth.error != null) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: AppTokens.s16),
                 Container(
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(AppTokens.s12),
                   decoration: BoxDecoration(
-                    color: AppTheme.cancelledStyle.background,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppTheme.cancelledStyle.border),
+                    color: AppTokens.dangerWash,
+                    borderRadius: BorderRadius.circular(AppTokens.rInput),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.error_outline_rounded,
-                        size: 17,
-                        color: AppTheme.cancelledStyle.foreground,
+                        size: 18,
+                        color: AppTokens.danger,
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: AppTokens.s8),
                       Expanded(
                         child: Text(
                           auth.error!,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: AppTheme.cancelledStyle.foreground,
-                            fontWeight: FontWeight.w500,
+                          style: AppTokens.meta.copyWith(
+                            color: AppTokens.danger,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
@@ -520,29 +375,211 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
               ],
-              const SizedBox(height: 16),
-              FilledButton(
+
+              const SizedBox(height: AppTokens.s20),
+              KButton.primary(
+                label: isSignUp ? 'Create Student Account' : 'Sign in',
+                loading: auth.isBusy,
                 onPressed:
                     auth.isBusy ||
                         (isSignUp &&
                             (_loadingCohorts || _selectedCohortId == null))
                     ? null
                     : _submit,
-                child: auth.isBusy
-                    ? const SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
+              ),
+              const SizedBox(height: AppTokens.s8),
+              Center(
+                child: KButton.text(
+                  label: isSignUp
+                      ? 'Already have an account? Sign in'
+                      : 'New student? Create account',
+                  foregroundColor: AppTokens.goldDeep,
+                  onPressed: auth.isBusy
+                      ? null
+                      : () => _switchMode(
+                          isSignUp ? _AuthMode.signIn : _AuthMode.signUp,
                         ),
-                      )
-                    : Text(isSignUp ? 'Create Student Account' : 'Sign In'),
+                ),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildModeFields(bool isSignUp) {
+    SignupCohort? selectedCohortObj;
+    for (final c in _cohorts) {
+      if (c.id == _selectedCohortId) {
+        selectedCohortObj = c;
+        break;
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (isSignUp) ...[
+          KField(
+            controller: _fullNameCtrl,
+            label: 'Full Name',
+            hintText: 'e.g. Aarav Naik',
+            autofillHints: const [AutofillHints.name],
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.next,
+            prefixIcon: const Icon(
+              Icons.person_outline_rounded,
+              size: 20,
+              color: AppTokens.inkSoft,
+            ),
+            validator: (v) {
+              final trimmed = v?.trim() ?? '';
+              if (trimmed.length < 2) {
+                return 'Enter your full name (min 2 characters)';
+              }
+              if (trimmed.length > 100) {
+                return 'Name must be 100 characters or fewer';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: AppTokens.s16),
+        ],
+
+        KField(
+          controller: _emailCtrl,
+          label: 'Email Address',
+          hintText: 'name@unigoa.ac.in',
+          keyboardType: TextInputType.emailAddress,
+          autofillHints: const [AutofillHints.email],
+          textInputAction: TextInputAction.next,
+          prefixIcon: const Icon(
+            Icons.mail_outline_rounded,
+            size: 20,
+            color: AppTokens.inkSoft,
+          ),
+          validator: (v) {
+            final trimmed = v?.trim() ?? '';
+            if (trimmed.isEmpty) {
+              return 'Enter your email address';
+            }
+            if (!_emailRegex.hasMatch(trimmed)) {
+              return 'Enter a valid email address (no spaces)';
+            }
+            return null;
+          },
+        ),
+        const SizedBox(height: AppTokens.s16),
+
+        KField(
+          controller: _passwordCtrl,
+          label: 'Password',
+          hintText: isSignUp ? 'Minimum 6 characters' : 'Enter your password',
+          helperText: isSignUp ? 'Minimum 6 characters' : null,
+          obscureText: _obscurePassword,
+          autofillHints: [
+            isSignUp ? AutofillHints.newPassword : AutofillHints.password,
+          ],
+          textInputAction: isSignUp
+              ? TextInputAction.next
+              : TextInputAction.done,
+          onSubmitted: isSignUp ? null : (_) => _submit(),
+          prefixIcon: const Icon(
+            Icons.lock_outline_rounded,
+            size: 20,
+            color: AppTokens.inkSoft,
+          ),
+          suffixIcon: IconButton(
+            tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+            icon: Icon(
+              _obscurePassword
+                  ? Icons.visibility_outlined
+                  : Icons.visibility_off_outlined,
+              size: 20,
+              color: AppTokens.inkSoft,
+            ),
+            onPressed: () =>
+                setState(() => _obscurePassword = !_obscurePassword),
+          ),
+          validator: (v) {
+            if (v == null || v.isEmpty) {
+              return 'Enter your password';
+            }
+            if (isSignUp && v.length < 6) {
+              return 'Password must be at least 6 characters';
+            }
+            return null;
+          },
+        ),
+
+        if (isSignUp) ...[
+          const SizedBox(height: AppTokens.s16),
+          if (_loadingCohorts)
+            const KSkeleton(
+              height: AppTokens.inputHeight,
+              radius: AppTokens.rInput,
+            )
+          else if (_cohortsError != null)
+            Container(
+              padding: const EdgeInsets.all(AppTokens.s12),
+              decoration: BoxDecoration(
+                color: AppTokens.dangerWash,
+                borderRadius: BorderRadius.circular(AppTokens.rInput),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _cohortsError!,
+                      style: AppTokens.caption.copyWith(
+                        color: AppTokens.danger,
+                      ),
+                    ),
+                  ),
+                  KButton.text(
+                    label: 'Retry',
+                    foregroundColor: AppTokens.danger,
+                    onPressed: _loadSignupCohorts,
+                  ),
+                ],
+              ),
+            )
+          else
+            KSelectField<SignupCohort>(
+              label: 'Cohort / Semester',
+              sheetTitle: 'Select Cohort',
+              hintText: 'Choose your cohort',
+              items: _cohorts,
+              value: selectedCohortObj,
+              itemLabel: (c) => '${c.name} (${c.code})',
+              itemSubtitle: (c) => c.code,
+              prefixIcon: const Icon(
+                Icons.school_outlined,
+                size: 20,
+                color: AppTokens.inkSoft,
+              ),
+              onChanged: (c) => setState(() => _selectedCohortId = c?.id),
+            ),
+
+          const SizedBox(height: AppTokens.s16),
+          const Text('Lab Batch', style: AppTokens.label),
+          const SizedBox(height: AppTokens.s8),
+          KSegmented<String>(
+            options: const [
+              KSegmentOption(value: 'B1', label: 'B1'),
+              KSegmentOption(value: 'B2', label: 'B2'),
+            ],
+            value: _labBatch,
+            onChanged: (v) => setState(() => _labBatch = v),
+          ),
+          const SizedBox(height: AppTokens.s12),
+          const Text(
+            'New accounts start as Students. Faculty & CR roles are enabled by the Programme Admin.',
+            style: AppTokens.meta,
+          ),
+        ],
+      ],
     );
   }
 }

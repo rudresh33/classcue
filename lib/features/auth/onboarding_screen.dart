@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/models/models.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/widgets.dart';
 import 'auth_provider.dart';
@@ -78,203 +79,208 @@ class _StudentOnboardingScreenState extends State<StudentOnboardingScreen> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final email = auth.service.currentAuthUser?.email ?? '';
+    SignupCohort? selectedCohortObj;
+    for (final c in _cohorts) {
+      if (c.id == _selectedCohortId) {
+        selectedCohortObj = c;
+        break;
+      }
+    }
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: AppTheme.systemUiOverlayStyle,
       child: MobileShellFrame(
         child: Scaffold(
-          backgroundColor: AppTheme.warmIvory,
+          backgroundColor: AppTokens.canvas,
           appBar: AppBar(
-            title: const Text('Complete Profile'),
+            backgroundColor: AppTokens.canvas,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            title: const Text('Complete Profile', style: AppTokens.emptyTitle),
             actions: [
-              TextButton(
-                onPressed: auth.isBusy ? null : () => auth.signOut(),
-                child: const Text('Sign Out'),
+              Padding(
+                padding: const EdgeInsets.only(right: AppTokens.s8),
+                child: KButton.text(
+                  label: 'Sign Out',
+                  foregroundColor: AppTokens.goldDeep,
+                  onPressed: auth.isBusy ? null : () => auth.signOut(),
+                ),
               ),
             ],
-            bottom: const PreferredSize(
-              preferredSize: Size.fromHeight(1),
-              child: Divider(height: 1),
-            ),
           ),
           body: SafeArea(
             child: SingleChildScrollView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.fromLTRB(
+                AppTokens.screenPadding,
+                AppTokens.s12,
+                AppTokens.screenPadding,
+                AppTokens.s24,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Center(
-                    child: BrandLogo(
-                      size: 64,
-                      borderRadius: 16,
-                      padding: 5,
-                      showShadow: true,
-                    ),
+                    child: BrandMark.emblem(AppTokens.authEmblemSize),
                   ),
-                  const SizedBox(height: 16),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const Text(
-                              'Finish Setting Up Your Account',
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                color: AppTheme.inkPrimary,
-                              ),
+                  const SizedBox(height: AppTokens.s12),
+                  const Text(
+                    'ClassCue',
+                    textAlign: TextAlign.center,
+                    style: AppTokens.title,
+                  ),
+                  const BrandDivider(verticalPadding: AppTokens.s16),
+                  KCard(
+                    radius: AppTokens.rHero,
+                    padding: const EdgeInsets.all(AppTokens.s24),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            'Finish Setting Up Your Account',
+                            style: AppTokens.cardTitle,
+                          ),
+                          const SizedBox(height: AppTokens.s6),
+                          Text(
+                            email.isNotEmpty
+                                ? 'Signed in as $email. Select your cohort and lab batch to access your timetable.'
+                                : 'Select your cohort and lab batch to access your timetable.',
+                            style: AppTokens.meta,
+                          ),
+                          const SizedBox(height: AppTokens.s20),
+                          KField(
+                            controller: _nameCtrl,
+                            label: 'Full Name',
+                            hintText: 'e.g. Aarav Naik',
+                            autofillHints: const [AutofillHints.name],
+                            textCapitalization: TextCapitalization.words,
+                            textInputAction: TextInputAction.done,
+                            prefixIcon: const Icon(
+                              Icons.person_outline_rounded,
+                              size: 20,
+                              color: AppTokens.inkSoft,
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              email.isNotEmpty
-                                  ? 'Signed in as $email. Select your cohort and lab batch to access your timetable.'
-                                  : 'Select your cohort and lab batch to access your timetable.',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: AppTheme.inkMuted,
-                                height: 1.35,
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            TextFormField(
-                              controller: _nameCtrl,
-                              textCapitalization: TextCapitalization.words,
-                              decoration: const InputDecoration(
-                                labelText: 'Full Name',
-                                prefixIcon: Icon(Icons.person_outline_rounded),
-                              ),
-                              validator: (v) {
-                                final trimmed = v?.trim() ?? '';
-                                if (trimmed.length < 2) {
-                                  return 'Enter your full name (min 2 characters)';
-                                }
-                                return null;
-                              },
-                            ),
-                            const SizedBox(height: 12),
-                            if (_loadingCohorts)
-                              const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 12),
-                                child: Center(
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
+                            validator: (v) {
+                              final trimmed = v?.trim() ?? '';
+                              if (trimmed.length < 2) {
+                                return 'Enter your full name (min 2 characters)';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: AppTokens.s16),
+                          if (_loadingCohorts)
+                            const KSkeleton(
+                              height: AppTokens.inputHeight,
+                              radius: AppTokens.rInput,
+                            )
+                          else if (_cohortError != null)
+                            Container(
+                              padding: const EdgeInsets.all(AppTokens.s12),
+                              decoration: BoxDecoration(
+                                color: AppTokens.dangerWash,
+                                borderRadius: BorderRadius.circular(
+                                  AppTokens.rInput,
                                 ),
-                              )
-                            else if (_cohortError != null)
-                              Row(
+                              ),
+                              child: Row(
                                 children: [
                                   Expanded(
                                     child: Text(
                                       _cohortError!,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color:
-                                            AppTheme.cancelledStyle.foreground,
+                                      style: AppTokens.caption.copyWith(
+                                        color: AppTokens.danger,
                                       ),
                                     ),
                                   ),
-                                  TextButton(
+                                  KButton.text(
+                                    label: 'Retry',
+                                    foregroundColor: AppTokens.danger,
                                     onPressed: _loadCohorts,
-                                    child: const Text('Retry'),
                                   ),
                                 ],
-                              )
-                            else
-                              DropdownButtonFormField<String>(
-                                key: ValueKey(
-                                  'onboard_cohort_$_selectedCohortId',
-                                ),
-                                initialValue: _selectedCohortId,
-                                isExpanded: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'Cohort / Semester',
-                                  prefixIcon: Icon(Icons.school_outlined),
-                                ),
-                                items: _cohorts
-                                    .map(
-                                      (c) => DropdownMenuItem(
-                                        value: c.id,
-                                        child: Text(
-                                          '${c.name} (${c.code})',
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                    )
-                                    .toList(),
-                                onChanged: (v) =>
-                                    setState(() => _selectedCohortId = v),
-                                validator: (v) =>
-                                    v == null ? 'Select your cohort' : null,
                               ),
-                            const SizedBox(height: 14),
+                            )
+                          else if (_cohorts.length <= 4) ...[
                             const Text(
-                              'Lab Batch',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
+                              'Cohort / Semester',
+                              style: AppTokens.label,
+                            ),
+                            const SizedBox(height: AppTokens.s8),
+                            KPillGroup<SignupCohort>(
+                              items: _cohorts,
+                              itemLabel: (c) => c.code,
+                              selectedValues: selectedCohortObj != null
+                                  ? {selectedCohortObj}
+                                  : const {},
+                              onToggle: (c) =>
+                                  setState(() => _selectedCohortId = c.id),
+                            ),
+                          ] else
+                            KSelectField<SignupCohort>(
+                              label: 'Cohort / Semester',
+                              sheetTitle: 'Select Cohort',
+                              hintText: 'Choose your cohort',
+                              items: _cohorts,
+                              value: selectedCohortObj,
+                              itemLabel: (c) => '${c.name} (${c.code})',
+                              itemSubtitle: (c) => c.code,
+                              prefixIcon: const Icon(
+                                Icons.school_outlined,
+                                size: 20,
+                                color: AppTokens.inkSoft,
                               ),
+                              onChanged: (c) =>
+                                  setState(() => _selectedCohortId = c?.id),
                             ),
-                            const SizedBox(height: 6),
-                            SegmentedButton<String>(
-                              segments: const [
-                                ButtonSegment(
-                                  value: 'B1',
-                                  label: Text('Batch B1'),
+                          const SizedBox(height: AppTokens.s16),
+                          const Text('Lab Batch', style: AppTokens.label),
+                          const SizedBox(height: AppTokens.s8),
+                          KSegmented<String>(
+                            options: const [
+                              KSegmentOption(value: 'B1', label: 'B1'),
+                              KSegmentOption(value: 'B2', label: 'B2'),
+                            ],
+                            value: _labBatch,
+                            onChanged: (v) => setState(() => _labBatch = v),
+                          ),
+                          const SizedBox(height: AppTokens.s12),
+                          const Text(
+                            'New accounts start as Students. Faculty & CR roles are enabled by the Programme Admin.',
+                            style: AppTokens.meta,
+                          ),
+                          if (auth.error != null) ...[
+                            const SizedBox(height: AppTokens.s12),
+                            Container(
+                              padding: const EdgeInsets.all(AppTokens.s12),
+                              decoration: BoxDecoration(
+                                color: AppTokens.dangerWash,
+                                borderRadius: BorderRadius.circular(
+                                  AppTokens.rInput,
                                 ),
-                                ButtonSegment(
-                                  value: 'B2',
-                                  label: Text('Batch B2'),
-                                ),
-                              ],
-                              selected: {_labBatch},
-                              showSelectedIcon: false,
-                              onSelectionChanged: (sel) =>
-                                  setState(() => _labBatch = sel.first),
-                            ),
-                            const SizedBox(height: 10),
-                            const Text(
-                              'New accounts start as Students. Faculty & CR roles are enabled by the Programme Admin.',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: AppTheme.inkMuted,
                               ),
-                            ),
-                            if (auth.error != null) ...[
-                              const SizedBox(height: 12),
-                              Text(
+                              child: Text(
                                 auth.error!,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: AppTheme.cancelledStyle.foreground,
+                                style: AppTokens.meta.copyWith(
+                                  color: AppTokens.danger,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                            ],
-                            const SizedBox(height: 16),
-                            FilledButton(
-                              onPressed:
-                                  (auth.isBusy || _selectedCohortId == null)
-                                  ? null
-                                  : _submit,
-                              child: auth.isBusy
-                                  ? const SizedBox(
-                                      height: 18,
-                                      width: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : const Text('Continue to ClassCue'),
                             ),
                           ],
-                        ),
+                          const SizedBox(height: AppTokens.s20),
+                          KButton.primary(
+                            label: 'Continue to ClassCue',
+                            loading: auth.isBusy,
+                            onPressed:
+                                (auth.isBusy || _selectedCohortId == null)
+                                ? null
+                                : _submit,
+                          ),
+                        ],
                       ),
                     ),
                   ),
