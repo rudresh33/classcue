@@ -29,10 +29,17 @@ class SupabaseService {
   final Map<String, List<String>> _courseCohortIds = {};
   final Map<String, List<CourseFaculty>> _courseFaculty = {};
   final Map<String, BaseTimetableEntry> _baseTimetable = {};
+  final Set<String> _myEnrolledElectiveIds = {};
+  List<ElectiveOption> _myElectiveOptions = [];
 
   bool _referenceLoaded = false;
 
   bool get isReferenceLoaded => _referenceLoaded;
+  Set<String> get myEnrolledElectiveIds =>
+      Set.unmodifiable(_myEnrolledElectiveIds);
+  List<ElectiveOption> get myElectiveOptions =>
+      List.unmodifiable(_myElectiveOptions);
+  bool get hasChosenAnyElective => _myEnrolledElectiveIds.isNotEmpty;
   Map<String, FacultyDirectoryEntry> get facultyDirectory =>
       Map.unmodifiable(_facultyDirectory);
   List<FacultyDirectoryEntry> get activeFaculty =>
@@ -57,6 +64,17 @@ class SupabaseService {
   Course? courseById(String? id) => id == null ? null : _courses[id];
   FacultyDirectoryEntry? facultyById(String? id) =>
       id == null ? null : _facultyDirectory[id];
+
+  /// Returns formatted instructor label or `'Faculty TBA'` when unassigned.
+  String facultyDisplayLabel(
+    String? facultyId, {
+    String tbaLabel = 'Faculty TBA',
+    String fallback = 'Assigned Faculty',
+  }) {
+    if (facultyId == null || facultyId.isEmpty) return tbaLabel;
+    return _facultyDirectory[facultyId]?.displayLabel ?? fallback;
+  }
+
   BaseTimetableEntry? baseTimetableById(String? id) =>
       id == null ? null : _baseTimetable[id];
 
@@ -114,8 +132,23 @@ class SupabaseService {
     return eligible;
   }
 
+  /// Returns true when a Core session is covered by an Elective that the signed-in
+  /// student has NOT enrolled in (once they have selected ≥1 elective).
+  bool isCoveredByUnenrolledElectiveForUser(
+    LectureSession session,
+    UserProfile? profile,
+  ) {
+    if (!session.isCovered || session.coveringCourseId == null) return false;
+    if (profile == null || !profile.isStudent) return false;
+    if (_myEnrolledElectiveIds.isEmpty) return false;
+    final covCourse = _courses[session.coveringCourseId!];
+    if (covCourse == null || !covCourse.isElective) return false;
+    return !_myEnrolledElectiveIds.contains(covCourse.id);
+  }
+
   /// Returns true when a covered session is being conducted for a course that does NOT
-  /// include the logged-in Student/CR's cohort (so for them, the slot is cancelled).
+  /// apply to the logged-in Student/CR (either another cohort, or an elective the student
+  /// is not enrolled in), so for them the slot is effectively cancelled.
   bool isCoveredByOtherCohortForUser(
     LectureSession session,
     UserProfile? profile,
@@ -125,7 +158,10 @@ class SupabaseService {
     if (!(profile.isStudent || profile.isCr)) return false;
     final cohortId = profile.cohortId;
     if (cohortId == null) return false;
-    return !isCohortEnrolledInCourse(cohortId, session.coveringCourseId!);
+    if (!isCohortEnrolledInCourse(cohortId, session.coveringCourseId!)) {
+      return true;
+    }
+    return isCoveredByUnenrolledElectiveForUser(session, profile);
   }
 
   /// Resolves `change_history.changed_by` safely without querying other users' profiles.
@@ -149,6 +185,8 @@ class SupabaseService {
     _courseCohortIds.clear();
     _courseFaculty.clear();
     _baseTimetable.clear();
+    _myEnrolledElectiveIds.clear();
+    _myElectiveOptions = [];
     _referenceLoaded = false;
   }
 
@@ -254,11 +292,17 @@ class SupabaseService {
           .select('id, full_name, faculty_code, is_active'),
       _client
           .from('cohorts')
-          .select('id, code, name, program, semester, is_active'),
+          .select(
+            'id, code, name, program, semester, is_active, timetable_status, timetable_version_label, curriculum_tag',
+          ),
       _client
           .from('rooms')
           .select('id, room_number, building, is_lab, capacity'),
-      _client.from('courses').select('id, code, name, is_elective, is_active'),
+      _client
+          .from('courses')
+          .select(
+            'id, code, name, is_elective, is_active, default_semester, has_lab, curriculum_tag',
+          ),
       _client.from('course_cohorts').select('course_id, cohort_id'),
       _client
           .from('course_faculty')
@@ -409,13 +453,14 @@ class SupabaseService {
   // ===========================================================================
 
   /// 1. `check_slot_conflicts` (CR, Faculty, Admin ONLY — never call as Student).
+  ///    `facultyId` may be null for TBA (unassigned faculty) slots.
   Future<SlotConflictResult> checkSlotConflicts({
     required String courseId,
     required DateTime sessionDate,
     required String startTime,
     required String endTime,
     required String? roomId,
-    required String facultyId,
+    String? facultyId,
     required String batch,
     String? excludeSessionId,
   }) async {
@@ -653,6 +698,9 @@ class SupabaseService {
     bool? isActive,
     String? program,
     int? semester,
+    String? timetableStatus,
+    String? timetableVersionLabel,
+    String? curriculumTag,
   }) async {
     final data = await _client.rpc(
       'admin_manage_cohort',
@@ -664,15 +712,19 @@ class SupabaseService {
         'p_is_active': isActive,
         'p_program': program,
         'p_semester': semester,
+        'p_timetable_status': timetableStatus,
+        'p_timetable_version_label': timetableVersionLabel,
+        'p_curriculum_tag': curriculumTag,
       },
     );
     return Map<String, dynamic>.from(data as Map);
   }
 
   /// 13. `reassign_course_faculty` (Admin only).
+  ///     Pass `oldFacultyId: null` to assign a faculty member to TBA (unassigned) slots.
   Future<Map<String, dynamic>> reassignCourseFaculty({
     required String courseId,
-    required String oldFacultyId,
+    String? oldFacultyId,
     required String newFacultyId,
     DateTime? effectiveFrom,
     String? reason,
@@ -702,6 +754,9 @@ class SupabaseService {
     bool replaceExisting = true,
     int generateDays = 21,
     bool dryRun = true,
+    String? timetableStatus,
+    String? timetableVersionLabel,
+    bool pruneStaleCourseCohorts = false,
   }) async {
     final data = await _client.rpc(
       'import_semester_timetable',
@@ -714,6 +769,9 @@ class SupabaseService {
         'p_replace_existing': replaceExisting,
         'p_generate_days': generateDays,
         'p_dry_run': dryRun,
+        'p_timetable_status': timetableStatus,
+        'p_timetable_version_label': timetableVersionLabel,
+        'p_prune_stale_course_cohorts': pruneStaleCourseCohorts,
       },
     );
     return TimetableImportResult.fromJson(
@@ -721,17 +779,58 @@ class SupabaseService {
     );
   }
 
+  /// 15. `get_my_elective_options` (Active Students with an assigned cohort).
+  Future<List<ElectiveOption>> fetchMyElectiveOptions() async {
+    final rows = await _client.rpc('get_my_elective_options');
+    final options = (rows as List<dynamic>)
+        .map(
+          (row) =>
+              ElectiveOption.fromJson(Map<String, dynamic>.from(row as Map)),
+        )
+        .toList();
+    _myElectiveOptions = options;
+    _myEnrolledElectiveIds
+      ..clear()
+      ..addAll(options.where((o) => o.isEnrolled).map((o) => o.courseId));
+    return options;
+  }
+
+  /// 16. `set_student_electives` (Active Students only; validates clash-free selection on PG16).
+  Future<Map<String, dynamic>> setStudentElectives(
+    List<String> courseIds,
+  ) async {
+    final data = await _client.rpc(
+      'set_student_electives',
+      params: {'p_course_ids': courseIds},
+    );
+    await fetchMyElectiveOptions();
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  /// 17. `admin_set_student_electives` (Admin only).
+  Future<Map<String, dynamic>> adminSetStudentElectives(
+    String studentId,
+    List<String> courseIds,
+  ) async {
+    final data = await _client.rpc(
+      'admin_set_student_electives',
+      params: {'p_student_id': studentId, 'p_course_ids': courseIds},
+    );
+    return Map<String, dynamic>.from(data as Map);
+  }
+
   // ===========================================================================
   // POLLS & VOTES (COLUMN-RESTRICTED WRITES; NO UPSERT ON POLL_VOTES)
   // ===========================================================================
 
-  Future<List<ReschedulePoll>> fetchPolls() async {
+  Future<List<ReschedulePoll>> fetchPolls({int limit = 50}) async {
     final rows = await _client
         .from('reschedule_polls')
         .select(
           'id, lecture_session_id, created_by, expected_session_version, status, closes_at, created_at',
         )
-        .order('created_at', ascending: false);
+        .order('created_at', ascending: false)
+        .limit(limit);
 
     return (rows as List<dynamic>)
         .map(
@@ -888,42 +987,26 @@ class SupabaseService {
         .eq('is_read', false);
   }
 
+  /// Latest real published timetable change timestamp from `change_history` (Audit B2).
+  Future<DateTime?> fetchLatestChangeHistoryTimestamp() async {
+    final row = await _client
+        .from('change_history')
+        .select('created_at')
+        .order('created_at', ascending: false)
+        .limit(1)
+        .maybeSingle();
+    if (row == null || row['created_at'] == null) return null;
+    return DateTime.parse(row['created_at'] as String);
+  }
+
   // ===========================================================================
-  // ADMIN OVERVIEW COUNTS
+  // ADMIN OVERVIEW COUNTS (SERVER-SIDE RPC — Audit D7)
   // ===========================================================================
 
-  Future<Map<String, int>> fetchAdminOverviewCounts() async {
-    final todayStr = DateTimeUtils.toSqlDate(DateTimeUtils.todayIst());
-    final results = await Future.wait([
-      _client.from('lecture_sessions').select('id, status, session_date'),
-      _client.from('reschedule_polls').select('id, status, closes_at'),
-      _client.from('base_timetable').select('id'),
-    ]);
-
-    final sessions = results[0] as List<dynamic>;
-    final polls = results[1] as List<dynamic>;
-    final baseSlots = results[2] as List<dynamic>;
-
-    final upcomingSessions = sessions
-        .where((s) => (s['session_date'] as String).compareTo(todayStr) >= 0)
-        .length;
-    final openPolls = polls.where((p) => p['status'] == 'open').length;
-    final staleCutoff = DateTime.now().toUtc().subtract(
-      const Duration(hours: 48),
-    );
-    final stalePolls = polls.where((p) {
-      if (p['status'] != 'open') return false;
-      final closesAt = DateTime.parse(p['closes_at'] as String).toUtc();
-      return closesAt.isBefore(staleCutoff);
-    }).length;
-
-    return {
-      'total_sessions': sessions.length,
-      'upcoming_sessions': upcomingSessions,
-      'base_slots': baseSlots.length,
-      'open_polls': openPolls,
-      'stale_polls': stalePolls,
-    };
+  /// 18. `admin_overview_counts` (Admin only; bypasses PostgREST 1,000-row cap).
+  Future<AdminOverviewCounts> fetchAdminOverviewCounts() async {
+    final data = await _client.rpc('admin_overview_counts');
+    return AdminOverviewCounts.fromJson(Map<String, dynamic>.from(data as Map));
   }
 
   // ===========================================================================
@@ -934,6 +1017,7 @@ class SupabaseService {
     required String channelName,
     required String table,
     required VoidCallback onChange,
+    PostgresChangeFilter? filter,
   }) {
     final channel = _client.channel(channelName);
     channel
@@ -941,9 +1025,28 @@ class SupabaseService {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: table,
+          filter: filter,
           callback: (_) => onChange(),
         )
         .subscribe();
+    return channel;
+  }
+
+  RealtimeChannel subscribeToTables({
+    required String channelName,
+    required List<String> tables,
+    required VoidCallback onChange,
+  }) {
+    final channel = _client.channel(channelName);
+    for (final table in tables) {
+      channel.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: table,
+        callback: (_) => onChange(),
+      );
+    }
+    channel.subscribe();
     return channel;
   }
 

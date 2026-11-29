@@ -6,7 +6,7 @@ class LectureSession {
     required this.id,
     this.baseTimetableId,
     required this.courseId,
-    required this.facultyId,
+    this.facultyId,
     this.coveringFacultyId,
     this.coveringCourseId,
     this.preCoverageStartTime,
@@ -32,7 +32,7 @@ class LectureSession {
   final String id;
   final String? baseTimetableId;
   final String courseId;
-  final String facultyId;
+  final String? facultyId;
   final String? coveringFacultyId;
   final String? coveringCourseId;
   final String? preCoverageStartTime; // HH:MM:SS
@@ -82,7 +82,9 @@ class LectureSession {
   bool get hasException =>
       isCancelled || isPending || isRescheduled || isCovered || isRoomChanged;
 
-  String get effectiveFacultyId => coveringFacultyId ?? facultyId;
+  bool get isFacultyTba => facultyId == null || facultyId!.isEmpty;
+
+  String? get effectiveFacultyId => coveringFacultyId ?? facultyId;
   String get activeCourseId => coveringCourseId ?? courseId;
 
   int get durationMinutes {
@@ -109,7 +111,7 @@ class LectureSession {
       id: json['id'] as String,
       baseTimetableId: json['base_timetable_id'] as String?,
       courseId: json['course_id'] as String,
-      facultyId: json['faculty_id'] as String,
+      facultyId: json['faculty_id'] as String?,
       coveringFacultyId: json['covering_faculty_id'] as String?,
       coveringCourseId: json['covering_course_id'] as String?,
       preCoverageStartTime: json['pre_coverage_start_time'] as String?,

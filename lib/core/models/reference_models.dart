@@ -7,6 +7,9 @@ class Cohort {
     required this.program,
     required this.semester,
     this.isActive = true,
+    this.timetableStatus = 'official',
+    this.timetableVersionLabel,
+    this.curriculumTag = 'OB-32',
   });
 
   final String id;
@@ -15,6 +18,11 @@ class Cohort {
   final String program;
   final int semester;
   final bool isActive;
+  final String timetableStatus; // 'official' | 'provisional'
+  final String? timetableVersionLabel;
+  final String? curriculumTag;
+
+  bool get isProvisional => timetableStatus == 'provisional';
 
   String get shortLabel {
     if (name.contains('Sem ')) {
@@ -32,6 +40,9 @@ class Cohort {
       program: json['program'] as String,
       semester: (json['semester'] as num).toInt(),
       isActive: json['is_active'] as bool? ?? true,
+      timetableStatus: json['timetable_status'] as String? ?? 'official',
+      timetableVersionLabel: json['timetable_version_label'] as String?,
+      curriculumTag: json['curriculum_tag'] as String? ?? 'OB-32',
     );
   }
 }
@@ -73,6 +84,9 @@ class Course {
     required this.name,
     required this.isElective,
     this.isActive = true,
+    this.defaultSemester,
+    this.hasLab = false,
+    this.curriculumTag,
   });
 
   final String id;
@@ -80,6 +94,9 @@ class Course {
   final String name;
   final bool isElective;
   final bool isActive;
+  final int? defaultSemester;
+  final bool hasLab;
+  final String? curriculumTag;
 
   factory Course.fromJson(Map<String, dynamic> json) {
     return Course(
@@ -88,6 +105,45 @@ class Course {
       name: json['name'] as String,
       isElective: json['is_elective'] as bool? ?? false,
       isActive: json['is_active'] as bool? ?? true,
+      defaultSemester: (json['default_semester'] as num?)?.toInt(),
+      hasLab: json['has_lab'] as bool? ?? false,
+      curriculumTag: json['curriculum_tag'] as String?,
+    );
+  }
+}
+
+/// Student elective option returned by `public.get_my_elective_options()`.
+class ElectiveOption {
+  const ElectiveOption({
+    required this.courseId,
+    required this.courseCode,
+    required this.courseName,
+    this.defaultSemester,
+    this.hasLab = false,
+    this.curriculumTag,
+    required this.isEnrolled,
+    this.weeklySlots = '',
+  });
+
+  final String courseId;
+  final String courseCode;
+  final String courseName;
+  final int? defaultSemester;
+  final bool hasLab;
+  final String? curriculumTag;
+  final bool isEnrolled;
+  final String weeklySlots;
+
+  factory ElectiveOption.fromJson(Map<String, dynamic> json) {
+    return ElectiveOption(
+      courseId: json['course_id'] as String,
+      courseCode: json['course_code'] as String,
+      courseName: json['course_name'] as String,
+      defaultSemester: (json['default_semester'] as num?)?.toInt(),
+      hasLab: json['has_lab'] as bool? ?? false,
+      curriculumTag: json['curriculum_tag'] as String?,
+      isEnrolled: json['is_enrolled'] as bool? ?? false,
+      weeklySlots: json['weekly_slots'] as String? ?? '',
     );
   }
 }
@@ -133,7 +189,7 @@ class BaseTimetableEntry {
   const BaseTimetableEntry({
     required this.id,
     required this.courseId,
-    required this.facultyId,
+    this.facultyId,
     required this.roomId,
     required this.dayOfWeek,
     required this.startTime,
@@ -146,7 +202,7 @@ class BaseTimetableEntry {
 
   final String id;
   final String courseId;
-  final String facultyId;
+  final String? facultyId;
   final String roomId;
   final int dayOfWeek;
   final String startTime;
@@ -156,11 +212,13 @@ class BaseTimetableEntry {
   final String effectiveFrom;
   final String? effectiveTo;
 
+  bool get isFacultyTba => facultyId == null || facultyId!.isEmpty;
+
   factory BaseTimetableEntry.fromJson(Map<String, dynamic> json) {
     return BaseTimetableEntry(
       id: json['id'] as String,
       courseId: json['course_id'] as String,
-      facultyId: json['faculty_id'] as String,
+      facultyId: json['faculty_id'] as String?,
       roomId: json['room_id'] as String,
       dayOfWeek: (json['day_of_week'] as num).toInt(),
       startTime: json['start_time'] as String,

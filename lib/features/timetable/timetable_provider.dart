@@ -19,6 +19,7 @@ class TimetableProvider extends ChangeNotifier {
 
   UserProfile? _profile;
   TimetableViewMode _viewMode = TimetableViewMode.today;
+  DateTime _lastKnownTodayIst = DateTimeUtils.todayIst();
   DateTime _selectedWeekMonday = DateTimeUtils.mondayOfWeek(
     DateTimeUtils.todayIst(),
   );
@@ -28,13 +29,16 @@ class TimetableProvider extends ChangeNotifier {
   List<LectureSession> _todaySessions = [];
   List<LectureSession> _upcoming48hNonRoutine = [];
   List<LectureSession> _openCoverageSlots = [];
+  DateTime? _latestChangeAt;
 
   bool _loading = false;
   String? _error;
 
   RealtimeChannel? _sessionsChannel;
   RealtimeChannel? _baseTimetableChannel;
+  RealtimeChannel? _referenceChannel;
   Timer? _debounceTimer;
+  Timer? _refDebounceTimer;
 
   static DateTime _initialSelectedDay() {
     final today = DateTimeUtils.todayIst();
@@ -58,27 +62,27 @@ class TimetableProvider extends ChangeNotifier {
   List<LectureSession> get upcoming48hNonRoutine =>
       List.unmodifiable(_upcoming48hNonRoutine);
 
-  /// Latest `updated_at` timestamp across currently loaded lecture sessions.
-  DateTime? get latestSessionUpdatedAt {
-    DateTime? latest;
-    for (final s in _todaySessions) {
-      if (latest == null || s.updatedAt.isAfter(latest)) {
-        latest = s.updatedAt;
-      }
-    }
-    for (final s in _weekSessions) {
-      if (latest == null || s.updatedAt.isAfter(latest)) {
-        latest = s.updatedAt;
-      }
-    }
-    return latest;
-  }
+  /// Student's active cohort elective options (loaded via `get_my_elective_options`).
+  List<ElectiveOption> get electiveOptions => _service.myElectiveOptions;
 
-  /// Open slots eligible for the logged-in faculty to cover (`faculty_id != auth.uid()`).
+  /// True when an active student belongs to a cohort with active electives
+  /// and has not selected any elective yet.
+  bool get shouldPromptElectivePicker =>
+      (_profile?.isStudent ?? false) &&
+      electiveOptions.isNotEmpty &&
+      electiveOptions.every((e) => !e.isEnrolled);
+
+  /// Latest real published timetable change timestamp from `change_history` (Audit B2).
+  /// Null when no timetable changes have been logged yet.
+  DateTime? get latestPublishedChangeAt => _latestChangeAt;
+
+  /// Open slots eligible for the logged-in faculty to cover (`faculty_id != auth.uid()`, never TBA).
   List<LectureSession> get openCoverageSlots {
     final uid = _profile?.id;
     return _openCoverageSlots
-        .where((s) => s.isOpenForCoverage && s.facultyId != uid)
+        .where(
+          (s) => s.isOpenForCoverage && !s.isFacultyTba && s.facultyId != uid,
+        )
         .toList();
   }
 
@@ -127,7 +131,13 @@ class TimetableProvider extends ChangeNotifier {
   }
 
   void bindProfile(UserProfile? profile) {
-    if (_profile?.id == profile?.id && _profile?.role == profile?.role) {
+    final sameScope =
+        _profile?.id == profile?.id &&
+        _profile?.role == profile?.role &&
+        _profile?.cohortId == profile?.cohortId &&
+        _profile?.labBatch == profile?.labBatch &&
+        _profile?.isActive == profile?.isActive;
+    if (sameScope) {
       _profile = profile;
       return;
     }
@@ -138,11 +148,43 @@ class TimetableProvider extends ChangeNotifier {
       _todaySessions = [];
       _upcoming48hNonRoutine = [];
       _openCoverageSlots = [];
+      _latestChangeAt = null;
       notifyListeners();
       return;
     }
+    _syncIstDateIfRolledOver();
     _subscribeRealtime();
     refreshAll();
+  }
+
+  /// Recomputes IST today/week when midnight has rolled over (Audit B3).
+  bool _syncIstDateIfRolledOver() {
+    final currentToday = DateTimeUtils.todayIst();
+    if (DateTimeUtils.isSameDay(currentToday, _lastKnownTodayIst)) {
+      return false;
+    }
+    final oldToday = _lastKnownTodayIst;
+    _lastKnownTodayIst = currentToday;
+    final oldDefaultDay = oldToday.weekday == DateTime.sunday
+        ? oldToday.add(const Duration(days: 1))
+        : oldToday;
+    if (_viewMode == TimetableViewMode.today ||
+        DateTimeUtils.isSameDay(_selectedDay, oldDefaultDay)) {
+      _selectedWeekMonday = DateTimeUtils.mondayOfWeek(currentToday);
+      _selectedDay = currentToday.weekday == DateTime.sunday
+          ? currentToday.add(const Duration(days: 1))
+          : currentToday;
+    }
+    return true;
+  }
+
+  /// Called on app lifecycle resume to catch IST midnight rollovers cleanly (Audit B3).
+  void onAppResumed() {
+    if (_profile == null) return;
+    if (_syncIstDateIfRolledOver()) {
+      notifyListeners();
+      refreshAll(silent: true);
+    }
   }
 
   void setViewMode(TimetableViewMode mode) {
@@ -186,6 +228,7 @@ class TimetableProvider extends ChangeNotifier {
 
   Future<void> refreshAll({bool silent = false}) async {
     if (_profile == null) return;
+    _syncIstDateIfRolledOver();
     if (!silent) {
       _loading = true;
       _error = null;
@@ -204,18 +247,47 @@ class TimetableProvider extends ChangeNotifier {
           endDate: weekEnd,
         ),
         _service.fetchSessionsInRange(startDate: today, endDate: plus48h),
+        _service.fetchLatestChangeHistoryTimestamp().catchError(
+          (_) => _latestChangeAt,
+        ),
       ];
 
-      if (_profile!.isFaculty) {
+      final isFaculty = _profile!.isFaculty;
+      final isStudentWithCohort =
+          _profile!.isStudent && _profile!.cohortId != null;
+
+      if (isFaculty) {
         futures.add(_service.fetchOpenCoverageSessions());
+      } else if (isStudentWithCohort) {
+        futures.add(
+          _service.fetchMyElectiveOptions().catchError(
+            (_) => _service.myElectiveOptions,
+          ),
+        );
       }
 
       final results = await Future.wait(futures);
       _weekSessions = results[0] as List<LectureSession>;
       final nearSessions = results[1] as List<LectureSession>;
+      _latestChangeAt = results[2] as DateTime?;
       _todaySessions = nearSessions
           .where((s) => DateTimeUtils.isSameDay(s.sessionDate, today))
           .toList();
+
+      // Audit B1: If any fetched session references an unseen course/room/faculty
+      // (e.g. immediately after an Admin CSV rollover), refresh reference cache once.
+      final allLoaded = [..._weekSessions, ...nearSessions];
+      final hasUnknownRef = allLoaded.any(
+        (s) =>
+            _service.courseById(s.courseId) == null ||
+            (s.coveringCourseId != null &&
+                _service.courseById(s.coveringCourseId) == null) ||
+            _service.roomById(s.roomId) == null ||
+            (s.facultyId != null && _service.facultyById(s.facultyId) == null),
+      );
+      if (hasUnknownRef) {
+        await _service.loadReferenceData(force: true);
+      }
 
       final nowUtc = DateTime.now().toUtc();
       final cutoffUtc = nowUtc.add(const Duration(hours: 48));
@@ -226,8 +298,8 @@ class TimetableProvider extends ChangeNotifier {
             s.startUtc.isBefore(cutoffUtc);
       }).toList();
 
-      if (_profile!.isFaculty && results.length > 2) {
-        _openCoverageSlots = results[2] as List<LectureSession>;
+      if (isFaculty && results.length > 3) {
+        _openCoverageSlots = results[3] as List<LectureSession>;
       } else {
         _openCoverageSlots = [];
       }
@@ -239,6 +311,12 @@ class TimetableProvider extends ChangeNotifier {
       _loading = false;
       notifyListeners();
     }
+  }
+
+  /// Saves student elective selections via `set_student_electives` and refreshes timetable.
+  Future<void> saveStudentElectives(List<String> courseIds) async {
+    await _service.setStudentElectives(courseIds);
+    await refreshAll(silent: true);
   }
 
   Future<void> optInCoverage(
@@ -277,11 +355,30 @@ class TimetableProvider extends ChangeNotifier {
     _baseTimetableChannel = _service.subscribeToTable(
       channelName: 'classcue_base_timetable_$uid',
       table: 'base_timetable',
-      onChange: () {
-        _service.refreshBaseTimetable();
-        _scheduleRealtimeRefresh();
-      },
+      onChange: _scheduleReferenceAndTimetableRefresh,
     );
+    // Audit B1: keep courses/cohorts/course_cohorts/course_faculty/student_electives fresh
+    _referenceChannel = _service.subscribeToTables(
+      channelName: 'classcue_reference_$uid',
+      tables: const [
+        'courses',
+        'cohorts',
+        'course_cohorts',
+        'course_faculty',
+        'student_electives',
+      ],
+      onChange: _scheduleReferenceAndTimetableRefresh,
+    );
+  }
+
+  void _scheduleReferenceAndTimetableRefresh() {
+    _refDebounceTimer?.cancel();
+    _refDebounceTimer = Timer(const Duration(milliseconds: 450), () async {
+      try {
+        await _service.loadReferenceData(force: true);
+      } catch (_) {}
+      refreshAll(silent: true);
+    });
   }
 
   void _scheduleRealtimeRefresh() {
@@ -293,10 +390,13 @@ class TimetableProvider extends ChangeNotifier {
 
   void _unsubscribe() {
     _debounceTimer?.cancel();
+    _refDebounceTimer?.cancel();
     _service.removeChannel(_sessionsChannel);
     _service.removeChannel(_baseTimetableChannel);
+    _service.removeChannel(_referenceChannel);
     _sessionsChannel = null;
     _baseTimetableChannel = null;
+    _referenceChannel = null;
   }
 
   @override

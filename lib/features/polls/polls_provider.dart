@@ -27,8 +27,9 @@ class PollViewData {
 
   bool get hasUserVoted => myVotedOption != null;
 
+  /// Dynamically computed against current UTC time so expired polls close immediately (Audit C3).
   bool get isVotingOpen =>
-      options.isNotEmpty ? options.first.isVotingOpen : poll.isVotingOpen;
+      poll.isOpen && poll.closesAt.toUtc().isAfter(DateTime.now().toUtc());
 
   bool get isStale =>
       session != null && session!.version != poll.expectedSessionVersion;
@@ -59,7 +60,13 @@ class PollsProvider extends ChangeNotifier {
   String? get error => _error;
 
   void bindProfile(UserProfile? profile) {
-    if (_profile?.id == profile?.id && _profile?.role == profile?.role) {
+    final sameScope =
+        _profile?.id == profile?.id &&
+        _profile?.role == profile?.role &&
+        _profile?.cohortId == profile?.cohortId &&
+        _profile?.labBatch == profile?.labBatch &&
+        _profile?.isActive == profile?.isActive;
+    if (sameScope) {
       _profile = profile;
       return;
     }
@@ -83,21 +90,26 @@ class PollsProvider extends ChangeNotifier {
     }
 
     try {
-      final rawPolls = await _service.fetchPolls();
-      final items = await Future.wait(
+      // Audit C4: cap at 50 polls and isolate per-poll session/results errors
+      final rawPolls = await _service.fetchPolls(limit: 50);
+      final maybeItems = await Future.wait(
         rawPolls.map((poll) async {
-          final results = await Future.wait([
-            _service.fetchSessionById(poll.lectureSessionId),
-            _service.getPollResults(poll.id),
-          ]);
-          return PollViewData(
-            poll: poll,
-            session: results[0] as LectureSession?,
-            options: results[1] as List<PollOptionResult>,
-          );
+          try {
+            final results = await Future.wait([
+              _service.fetchSessionById(poll.lectureSessionId),
+              _service.getPollResults(poll.id),
+            ]);
+            return PollViewData(
+              poll: poll,
+              session: results[0] as LectureSession?,
+              options: results[1] as List<PollOptionResult>,
+            );
+          } catch (_) {
+            return null;
+          }
         }),
       );
-      _polls = items;
+      _polls = maybeItems.whereType<PollViewData>().toList();
       _error = null;
     } catch (e) {
       _error = DateTimeUtils.prettifyError(e);
@@ -141,9 +153,10 @@ class PollsProvider extends ChangeNotifier {
 
   void _subscribeRealtime() {
     final uid = _profile?.id ?? 'anon';
-    _pollsChannel = _service.subscribeToTable(
+    // Audit B1: subscribe to both reschedule_polls and poll_votes for live vote counts
+    _pollsChannel = _service.subscribeToTables(
       channelName: 'classcue_polls_$uid',
-      table: 'reschedule_polls',
+      tables: const ['reschedule_polls', 'poll_votes'],
       onChange: () {
         _debounceTimer?.cancel();
         _debounceTimer = Timer(const Duration(milliseconds: 350), () {

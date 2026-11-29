@@ -31,7 +31,13 @@ class NotificationsProvider extends ChangeNotifier {
   String? get error => _error;
 
   void bindProfile(UserProfile? profile) {
-    if (_profile?.id == profile?.id && _profile?.role == profile?.role) {
+    final sameScope =
+        _profile?.id == profile?.id &&
+        _profile?.role == profile?.role &&
+        _profile?.cohortId == profile?.cohortId &&
+        _profile?.labBatch == profile?.labBatch &&
+        _profile?.isActive == profile?.isActive;
+    if (sameScope) {
       _profile = profile;
       return;
     }

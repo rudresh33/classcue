@@ -31,6 +31,7 @@ class AdminUserEntry {
     this.cohortName,
     required this.labBatch,
     this.facultyCode,
+    this.facultyType,
     required this.isActive,
   });
 
@@ -43,6 +44,7 @@ class AdminUserEntry {
   final String? cohortName;
   final String labBatch;
   final String? facultyCode;
+  final String? facultyType;
   final bool isActive;
 
   String get roleDisplayLabel {
@@ -71,7 +73,48 @@ class AdminUserEntry {
       cohortName: json['cohort_name'] as String?,
       labBatch: json['lab_batch'] as String? ?? 'ALL',
       facultyCode: json['faculty_code'] as String?,
+      facultyType: json['faculty_type'] as String?,
       isActive: json['is_active'] as bool? ?? true,
+    );
+  }
+}
+
+/// Server-side exact counts returned by `public.admin_overview_counts()`.
+class AdminOverviewCounts {
+  const AdminOverviewCounts({
+    this.totalSessions = 0,
+    this.upcomingSessions = 0,
+    this.tbaUpcomingSessions = 0,
+    this.baseSlots = 0,
+    this.tbaBaseSlots = 0,
+    this.openPolls = 0,
+    this.stalePolls = 0,
+    this.activeCohorts = 0,
+    this.provisionalCohorts = 0,
+  });
+
+  final int totalSessions;
+  final int upcomingSessions;
+  final int tbaUpcomingSessions;
+  final int baseSlots;
+  final int tbaBaseSlots;
+  final int openPolls;
+  final int stalePolls;
+  final int activeCohorts;
+  final int provisionalCohorts;
+
+  factory AdminOverviewCounts.fromJson(Map<String, dynamic> json) {
+    return AdminOverviewCounts(
+      totalSessions: (json['total_sessions'] as num?)?.toInt() ?? 0,
+      upcomingSessions: (json['upcoming_sessions'] as num?)?.toInt() ?? 0,
+      tbaUpcomingSessions:
+          (json['tba_upcoming_sessions'] as num?)?.toInt() ?? 0,
+      baseSlots: (json['base_slots'] as num?)?.toInt() ?? 0,
+      tbaBaseSlots: (json['tba_base_slots'] as num?)?.toInt() ?? 0,
+      openPolls: (json['open_polls'] as num?)?.toInt() ?? 0,
+      stalePolls: (json['stale_polls'] as num?)?.toInt() ?? 0,
+      activeCohorts: (json['active_cohorts'] as num?)?.toInt() ?? 0,
+      provisionalCohorts: (json['provisional_cohorts'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -89,6 +132,8 @@ class TimetableImportResult {
     this.deletedBaseSlots = 0,
     this.deletedFutureSessions = 0,
     this.newBaseSlots = 0,
+    this.tbaSlots = 0,
+    this.prunedCourseCohorts = 0,
     this.generatedSessions = 0,
     this.errors = const [],
     this.warnings = const [],
@@ -104,6 +149,8 @@ class TimetableImportResult {
   final int deletedBaseSlots;
   final int deletedFutureSessions;
   final int newBaseSlots;
+  final int tbaSlots;
+  final int prunedCourseCohorts;
   final int generatedSessions;
   final List<String> errors;
   final List<String> warnings;
@@ -123,6 +170,9 @@ class TimetableImportResult {
       deletedFutureSessions:
           (json['deleted_future_sessions'] as num?)?.toInt() ?? 0,
       newBaseSlots: (json['new_base_slots'] as num?)?.toInt() ?? 0,
+      tbaSlots: (json['tba_slots'] as num?)?.toInt() ?? 0,
+      prunedCourseCohorts:
+          (json['pruned_course_cohorts'] as num?)?.toInt() ?? 0,
       generatedSessions: (json['generated_sessions'] as num?)?.toInt() ?? 0,
       errors: rawErrors.map((e) => e.toString()).toList(),
       warnings: rawWarnings.map((e) => e.toString()).toList(),

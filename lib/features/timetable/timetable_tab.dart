@@ -11,6 +11,7 @@ import '../auth/auth_provider.dart';
 import '../notifications/notifications_provider.dart';
 import '../polls/create_poll_sheet.dart';
 import '../polls/polls_provider.dart';
+import 'elective_picker_sheet.dart';
 import 'lecture_detail_sheet.dart';
 import 'timetable_provider.dart';
 
@@ -29,13 +30,26 @@ class TimetableTab extends StatelessWidget {
     TimetableProvider timetable,
     NotificationsProvider notifications,
   ) {
-    DateTime? latest = timetable.latestSessionUpdatedAt;
+    // Audit B2: Anchor strictly to real published changes from change_history
+    // (never lecture_sessions.updated_at from batch generation).
+    DateTime? latest = timetable.latestPublishedChangeAt;
     for (final h in notifications.history) {
       if (latest == null || h.createdAt.isAfter(latest)) {
         latest = h.createdAt;
       }
     }
     return latest;
+  }
+
+  Future<void> _openElectivePicker(BuildContext context) async {
+    final saved = await ElectivePickerSheet.show(context);
+    if (saved && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Elective selections saved & timetable updated.'),
+        ),
+      );
+    }
   }
 
   @override
@@ -45,17 +59,39 @@ class TimetableTab extends StatelessWidget {
     final notifications = context.watch<NotificationsProvider>();
     final profile = auth.profile!;
     final service = auth.service;
+    final cohort = auth.userCohort;
     final sessions = timetable.displayedSessions;
     final latestUpdate = _computeLatestUpdate(timetable, notifications);
 
     return RefreshIndicator(
-      onRefresh: () => timetable.refreshAll(),
+      onRefresh: () async {
+        await auth.refreshProfile();
+        await timetable.refreshAll();
+      },
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
         children: [
-          // 1. Slim "Last Updated" Bar for Everyone (taps straight to Change Log)
-          _LastUpdatedBar(latestUpdate: latestUpdate, onTap: onOpenChangeLog),
-          const SizedBox(height: 10),
+          // 1. Slim "Last Updated" Bar (Audit B2: shown only when real changes exist in change_history)
+          if (latestUpdate != null) ...[
+            _LastUpdatedBar(latestUpdate: latestUpdate, onTap: onOpenChangeLog),
+            const SizedBox(height: 10),
+          ],
+
+          // 1b. Provisional Timetable Banner (Student / CR when cohort.isProvisional)
+          if ((profile.isStudent || profile.isCr) &&
+              (cohort?.isProvisional ?? false)) ...[
+            _ProvisionalTimetableBanner(cohort: cohort!),
+            const SizedBox(height: 10),
+          ],
+
+          // 1c. Student Elective Picker Prompt (when cohort has electives & 0 chosen)
+          if (timetable.shouldPromptElectivePicker) ...[
+            _ElectivePickerPromptCard(
+              electiveCount: timetable.electiveOptions.length,
+              onSelectElectives: () => _openElectivePicker(context),
+            ),
+            const SizedBox(height: 10),
+          ],
 
           // 2. Role-specific compact certainty card (single focus, no banner stacking)
           if (profile.isStudent || profile.isCr) ...[
@@ -179,6 +215,16 @@ class TimetableTab extends StatelessWidget {
                   session: session,
                   service: service,
                   viewerProfile: profile,
+                  extraPills: [
+                    if (session.isFacultyTba)
+                      InfoPill(
+                        label: 'Faculty TBA',
+                        icon: Icons.person_off_outlined,
+                        foreground: AppTheme.pendingStyle.foreground,
+                        background: AppTheme.pendingStyle.background,
+                        border: AppTheme.pendingStyle.border,
+                      ),
+                  ],
                   onTap: () => _openDetail(context, session),
                 ),
               ),
@@ -207,6 +253,7 @@ class TimetableTab extends StatelessWidget {
         session.facultyId != profile.id;
     final canPoll =
         !isCoveringFacultyOnly &&
+        (!session.isFacultyTba || profile.isAdmin || profile.isCr) &&
         (profile.isAdmin ||
             profile.isCr ||
             (profile.isFaculty && session.facultyId == profile.id));
@@ -234,18 +281,17 @@ class TimetableTab extends StatelessWidget {
   }
 }
 
-/// Slim, high-clarity "Timetable updated" bar visible to all roles.
+/// Slim, high-clarity "Timetable updated" bar visible when real changes exist.
 class _LastUpdatedBar extends StatelessWidget {
   const _LastUpdatedBar({required this.latestUpdate, this.onTap});
 
-  final DateTime? latestUpdate;
+  final DateTime latestUpdate;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final label = latestUpdate != null
-        ? 'Timetable updated · ${DateTimeUtils.formatTimestampIst(latestUpdate!)}'
-        : 'Timetable up to date · View Change Log';
+    final label =
+        'Timetable updated · ${DateTimeUtils.formatTimestampIst(latestUpdate)}';
 
     return InkWell(
       onTap: onTap,
@@ -295,6 +341,135 @@ class _LastUpdatedBar extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Slim banner shown to Students & CRs when their cohort timetable is marked provisional.
+class _ProvisionalTimetableBanner extends StatelessWidget {
+  const _ProvisionalTimetableBanner({required this.cohort});
+
+  final Cohort cohort;
+
+  @override
+  Widget build(BuildContext context) {
+    final versionSuffix =
+        cohort.timetableVersionLabel != null &&
+            cohort.timetableVersionLabel!.trim().isNotEmpty
+        ? ' · ${cohort.timetableVersionLabel!.trim()}'
+        : '';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.pendingStyle.background,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.pendingStyle.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.info_outline_rounded,
+            size: 17,
+            color: AppTheme.pendingStyle.foreground,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Provisional Timetable$versionSuffix',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.pendingStyle.foreground,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Draft schedule published — rooms, timings, or TBA instructors may still be updated.',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: AppTheme.inkPrimary,
+                    height: 1.3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Prompt card encouraging Students to choose their cohort electives when 0 are selected.
+class _ElectivePickerPromptCard extends StatelessWidget {
+  const _ElectivePickerPromptCard({
+    required this.electiveCount,
+    required this.onSelectElectives,
+  });
+
+  final int electiveCount;
+  final VoidCallback onSelectElectives;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEEF2FF),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFC7D2FE)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.tune_rounded,
+            size: 19,
+            color: AppTheme.primaryIndigo,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Choose Your Electives',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.inkPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '$electiveCount cohort ${electiveCount == 1 ? 'elective is' : 'electives are'} shown. Select yours to filter your timetable.',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppTheme.secondarySlate,
+                    height: 1.3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.tonal(
+            onPressed: onSelectElectives,
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text(
+              'Select',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
       ),
     );
   }

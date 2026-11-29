@@ -86,6 +86,8 @@ class _LectureDetailSheetState extends State<LectureDetailSheet> {
   }
 
   bool _canEditAsOwnerOrAdmin(UserProfile profile) {
+    // TBA sessions can ONLY be modified/cancelled/rescheduled/restored/undone by Admin.
+    if (_session.isFacultyTba) return profile.isAdmin;
     if (profile.isAdmin) return true;
     if (profile.isFaculty && _session.facultyId == profile.id) {
       return true;
@@ -292,13 +294,14 @@ class _LectureDetailSheetState extends State<LectureDetailSheet> {
     final coveringCourse = service.courseById(_session.coveringCourseId);
     final room = service.roomById(_session.roomId);
     final originalRoom = service.roomById(_session.originalRoomId);
-    final faculty = service.facultyById(_session.facultyId);
     final coveringFaculty = service.facultyById(_session.coveringFacultyId);
 
     final bool isCancelledForCohort = service.isCoveredByOtherCohortForUser(
       _session,
       profile,
     );
+    final bool isUnenrolledElectiveCover = service
+        .isCoveredByUnenrolledElectiveForUser(_session, profile);
     final bool isCourseAwareCovered =
         _session.isCovered &&
         _session.coveringCourseId != null &&
@@ -323,393 +326,419 @@ class _LectureDetailSheetState extends State<LectureDetailSheet> {
             profile.isCr ||
             (profile.isFaculty && _session.facultyId == profile.id));
 
-    return DraggableScrollableSheet(
-      initialChildSize: 0.72,
-      minChildSize: 0.45,
-      maxChildSize: 0.94,
-      expand: false,
-      builder: (context, scrollController) {
-        return ListView(
-          controller: scrollController,
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-          children: [
-            Center(
-              child: Container(
-                width: 38,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppTheme.cardBorder,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Header
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        displayCourse?.code ?? 'Course',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: isCourseAwareCovered
-                              ? AppTheme.coveredStyle.foreground
-                              : AppTheme.primaryIndigo,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        displayCourse?.name ?? 'Lecture Session',
-                        style: TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                          color: isCancelledForCohort || _session.isCancelled
-                              ? AppTheme.inkMuted
-                              : AppTheme.inkPrimary,
-                          decoration:
-                              isCancelledForCohort || _session.isCancelled
-                              ? TextDecoration.lineThrough
-                              : null,
-                        ),
-                      ),
-                    ],
+    return SafeArea(
+      top: false,
+      child: DraggableScrollableSheet(
+        initialChildSize: 0.72,
+        minChildSize: 0.45,
+        maxChildSize: 0.94,
+        expand: false,
+        builder: (context, scrollController) {
+          return ListView(
+            controller: scrollController,
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.cardBorder,
+                    borderRadius: BorderRadius.circular(999),
                   ),
                 ),
-                const SizedBox(width: 8),
-                StatusBadge.lecture(effectiveStatus),
-              ],
-            ),
+              ),
+              const SizedBox(height: 16),
 
-            if (isCancelledForCohort) ...[
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(11),
-                decoration: BoxDecoration(
-                  color: AppTheme.cancelledStyle.background,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.cancelledStyle.border),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      size: 17,
-                      color: AppTheme.cancelledStyle.foreground,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Cancelled for your cohort · Slot taken by another cohort',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.cancelledStyle.foreground,
+              // Header
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          displayCourse?.code ?? 'Course',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: isCourseAwareCovered
+                                ? AppTheme.coveredStyle.foreground
+                                : AppTheme.primaryIndigo,
+                          ),
                         ),
-                      ),
+                        const SizedBox(height: 2),
+                        Text(
+                          displayCourse?.name ?? 'Lecture Session',
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: isCancelledForCohort || _session.isCancelled
+                                ? AppTheme.inkMuted
+                                : AppTheme.inkPrimary,
+                            decoration:
+                                isCancelledForCohort || _session.isCancelled
+                                ? TextDecoration.lineThrough
+                                : null,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-            ] else if (isCourseAwareCovered && originalCourse != null) ...[
-              const SizedBox(height: 6),
-              Text.rich(
-                TextSpan(
-                  text: 'Taking cancelled ',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: AppTheme.inkMuted,
                   ),
-                  children: [
-                    TextSpan(
-                      text: '${originalCourse.code} · ${originalCourse.name}',
-                      style: const TextStyle(
-                        decoration: TextDecoration.lineThrough,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const TextSpan(text: ' slot'),
-                  ],
-                ),
+                  const SizedBox(width: 8),
+                  StatusBadge.lecture(effectiveStatus),
+                ],
               ),
-              if (_session.isPartiallyCovered) ...[
+
+              if (_session.isFacultyTba) ...[
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: [
                     InfoPill(
-                      label:
-                          'Partial Cover · ${DateTimeUtils.formatDurationLabel(_session.startTime, _session.endTime)} of ${DateTimeUtils.formatDurationLabel(_session.preCoverageStartTime!, _session.preCoverageEndTime!)}',
-                      icon: Icons.pie_chart_outline_rounded,
-                      foreground: const Color(0xFF0F766E),
-                      background: const Color(0xFFCCFBF1),
-                      border: const Color(0xFF5EEAD4),
+                      label: 'Faculty TBA · Admin assignment pending',
+                      icon: Icons.person_off_outlined,
+                      foreground: AppTheme.pendingStyle.foreground,
+                      background: AppTheme.pendingStyle.background,
+                      border: AppTheme.pendingStyle.border,
                     ),
                   ],
                 ),
               ],
-            ],
 
-            const SizedBox(height: 14),
-
-            // Slot details card
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppTheme.surfaceTint,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppTheme.cardBorder),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _DetailLine(
-                    icon: Icons.calendar_today_rounded,
-                    label: 'Schedule',
-                    value: DateTimeUtils.formatSlotSummary(
-                      _session.sessionDate,
-                      _session.startTime,
-                      _session.endTime,
-                    ),
-                    oldValue:
-                        _session.isPartiallyCovered && !isCancelledForCohort
-                        ? DateTimeUtils.formatSlotSummary(
-                            _session.sessionDate,
-                            _session.preCoverageStartTime!,
-                            _session.preCoverageEndTime!,
-                          )
-                        : _session.hasOriginalSnapshot
-                        ? DateTimeUtils.formatSlotSummary(
-                            _session.originalDate!,
-                            _session.originalStartTime!,
-                            _session.originalEndTime!,
-                          )
-                        : null,
+              if (isCancelledForCohort) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: AppTheme.cancelledStyle.background,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppTheme.cancelledStyle.border),
                   ),
-                  const Divider(height: 18),
-                  _DetailLine(
-                    icon: Icons.meeting_room_outlined,
-                    label: 'Room',
-                    value:
-                        '${room?.displayLabel ?? 'Room TBD'} · ${room?.building ?? 'GBS'} (Cap ${room?.capacity ?? 40})',
-                    oldValue: _session.isRoomChanged
-                        ? originalRoom?.displayLabel
-                        : null,
-                  ),
-                  if (isCourseAwareCovered && coveringFaculty != null) ...[
-                    const Divider(height: 18),
-                    _DetailLine(
-                      icon: Icons.person_add_alt_1_rounded,
-                      label: 'Covering Instructor',
-                      value: coveringFaculty.displayLabel,
-                    ),
-                    const Divider(height: 18),
-                    _DetailLine(
-                      icon: Icons.person_outline_rounded,
-                      label: 'Original Instructor (Cancelled)',
-                      value:
-                          '${faculty?.displayLabel ?? 'Faculty'}${originalCourse != null ? ' · ${originalCourse.code}' : ''}',
-                    ),
-                  ] else ...[
-                    const Divider(height: 18),
-                    _DetailLine(
-                      icon: Icons.person_outline_rounded,
-                      label: 'Primary Faculty',
-                      value: faculty?.displayLabel ?? 'Assigned Faculty',
-                    ),
-                    if (!isCancelledForCohort && coveringFaculty != null) ...[
-                      const Divider(height: 18),
-                      _DetailLine(
-                        icon: Icons.person_add_alt_1_rounded,
-                        label: 'Covering Faculty',
-                        value: coveringFaculty.displayLabel,
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: 17,
+                        color: AppTheme.cancelledStyle.foreground,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          isUnenrolledElectiveCover
+                              ? 'Cancelled for you · Slot taken by another elective'
+                              : 'Cancelled for your cohort · Slot taken by another cohort',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.cancelledStyle.foreground,
+                          ),
+                        ),
                       ),
                     ],
-                  ],
-                  const Divider(height: 18),
-                  _DetailLine(
-                    icon: Icons.groups_outlined,
-                    label: 'Cohort & Batch',
-                    value:
-                        '${cohorts.map((c) => c.name).join(' & ')} · ${_session.batch == 'ALL' ? 'All Students' : 'Batch ${_session.batch}'}',
                   ),
-                  if (_session.reason != null &&
-                      _session.reason!.trim().isNotEmpty) ...[
-                    const Divider(height: 18),
-                    _DetailLine(
-                      icon: Icons.notes_rounded,
-                      label: 'Reason / Note',
-                      value: _session.reason!.trim(),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-
-            // Covering Faculty dedicated action (Give Slot Back)
-            if (isCoveringFaculty) ...[
-              const SizedBox(height: 14),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppTheme.cancelledStyle.foreground,
                 ),
-                onPressed: _busyAction ? null : _handleWithdrawCoverage,
-                icon: _busyAction
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
+              ] else if (isCourseAwareCovered && originalCourse != null) ...[
+                const SizedBox(height: 6),
+                Text.rich(
+                  TextSpan(
+                    text: 'Taking cancelled ',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppTheme.inkMuted,
+                    ),
+                    children: [
+                      TextSpan(
+                        text: '${originalCourse.code} · ${originalCourse.name}',
+                        style: const TextStyle(
+                          decoration: TextDecoration.lineThrough,
+                          fontWeight: FontWeight.w600,
                         ),
-                      )
-                    : const Icon(Icons.assignment_return_outlined, size: 18),
-                label: const Text('Give Slot Back'),
-              ),
-            ]
-            // Owner / Admin / CR Action Buttons
-            else if (canEdit || canManagePoll) ...[
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (canEdit)
-                    FilledButton.icon(
-                      onPressed: _busyAction ? null : _openRescheduleSheet,
-                      icon: const Icon(Icons.edit_calendar_rounded, size: 18),
-                      label: const Text('Update / Reschedule'),
-                    ),
-                  if (canUndo)
-                    OutlinedButton.icon(
-                      onPressed: _busyAction ? null : _handleUndo,
-                      icon: const Icon(Icons.undo_rounded, size: 18),
-                      label: const Text('Undo Last Change'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTheme.pendingStyle.foreground,
-                        side: BorderSide(color: AppTheme.pendingStyle.border),
                       ),
-                    ),
-                  if (canManagePoll && widget.onCreatePoll != null)
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.of(context).pop();
-                        widget.onCreatePoll!();
-                      },
-                      icon: const Icon(Icons.how_to_vote_outlined, size: 18),
-                      label: const Text('Open Reschedule Poll'),
-                    ),
+                      const TextSpan(text: ' slot'),
+                    ],
+                  ),
+                ),
+                if (_session.isPartiallyCovered) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      InfoPill(
+                        label:
+                            'Partial Cover · ${DateTimeUtils.formatDurationLabel(_session.startTime, _session.endTime)} of ${DateTimeUtils.formatDurationLabel(_session.preCoverageStartTime!, _session.preCoverageEndTime!)}',
+                        icon: Icons.pie_chart_outline_rounded,
+                        foreground: const Color(0xFF0F766E),
+                        background: const Color(0xFFCCFBF1),
+                        border: const Color(0xFF5EEAD4),
+                      ),
+                    ],
+                  ),
                 ],
-              ),
-            ],
+              ],
 
-            // Change History Timeline
-            const SizedBox(height: 22),
-            const Text(
-              'Change History',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.inkPrimary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (_loadingHistory)
-              const Padding(
-                padding: EdgeInsets.all(20),
-                child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-              )
-            else if (_history.isEmpty)
+              const SizedBox(height: 14),
+
+              // Slot details card
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: AppTheme.surfaceTint,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppTheme.cardBorder),
                 ),
-                child: const Text(
-                  'No changes recorded for this session yet. Following the base timetable.',
-                  style: TextStyle(fontSize: 12.5, color: AppTheme.inkMuted),
-                ),
-              )
-            else
-              ..._history.map((entry) {
-                final actor = service.resolveActorName(
-                  entry.changedBy,
-                  currentUid: profile.id,
-                );
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppTheme.cardBorder),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          InfoPill(
-                            label: entry.actionLabel,
-                            foreground: entry.isUndo
-                                ? AppTheme.pendingStyle.foreground
-                                : AppTheme.primaryIndigo,
-                            background: entry.isUndo
-                                ? AppTheme.pendingStyle.background
-                                : const Color(0xFFEEF2FF),
-                            border: entry.isUndo
-                                ? AppTheme.pendingStyle.border
-                                : const Color(0xFFC7D2FE),
-                          ),
-                          if (entry.isUndone) ...[
-                            const SizedBox(width: 6),
-                            const InfoPill(label: 'Undone'),
-                          ],
-                          const Spacer(),
-                          Text(
-                            DateTimeUtils.formatTimestampIst(entry.createdAt),
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: AppTheme.inkMuted,
-                            ),
-                          ),
-                        ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _DetailLine(
+                      icon: Icons.calendar_today_rounded,
+                      label: 'Schedule',
+                      value: DateTimeUtils.formatSlotSummary(
+                        _session.sessionDate,
+                        _session.startTime,
+                        _session.endTime,
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'By $actor · ${entry.previousState['status'] ?? ''} → ${entry.newState['status'] ?? ''}',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.inkPrimary,
-                        ),
+                      oldValue:
+                          _session.isPartiallyCovered && !isCancelledForCohort
+                          ? DateTimeUtils.formatSlotSummary(
+                              _session.sessionDate,
+                              _session.preCoverageStartTime!,
+                              _session.preCoverageEndTime!,
+                            )
+                          : _session.hasOriginalSnapshot
+                          ? DateTimeUtils.formatSlotSummary(
+                              _session.originalDate!,
+                              _session.originalStartTime!,
+                              _session.originalEndTime!,
+                            )
+                          : null,
+                    ),
+                    const Divider(height: 18),
+                    _DetailLine(
+                      icon: Icons.meeting_room_outlined,
+                      label: 'Room',
+                      value:
+                          '${room?.displayLabel ?? 'Room TBD'} · ${room?.building ?? 'GBS'} (Cap ${room?.capacity ?? 40})',
+                      oldValue: _session.isRoomChanged
+                          ? originalRoom?.displayLabel
+                          : null,
+                    ),
+                    if (isCourseAwareCovered && coveringFaculty != null) ...[
+                      const Divider(height: 18),
+                      _DetailLine(
+                        icon: Icons.person_add_alt_1_rounded,
+                        label: 'Covering Instructor',
+                        value: coveringFaculty.displayLabel,
                       ),
-                      if (entry.reason != null &&
-                          entry.reason!.trim().isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          entry.reason!.trim(),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.secondarySlate,
-                          ),
+                      const Divider(height: 18),
+                      _DetailLine(
+                        icon: Icons.person_outline_rounded,
+                        label: 'Original Instructor (Cancelled)',
+                        value:
+                            '${service.facultyDisplayLabel(_session.facultyId)}${originalCourse != null ? ' · ${originalCourse.code}' : ''}',
+                      ),
+                    ] else ...[
+                      const Divider(height: 18),
+                      _DetailLine(
+                        icon: _session.isFacultyTba
+                            ? Icons.person_off_outlined
+                            : Icons.person_outline_rounded,
+                        label: 'Primary Faculty',
+                        value: service.facultyDisplayLabel(_session.facultyId),
+                      ),
+                      if (!isCancelledForCohort && coveringFaculty != null) ...[
+                        const Divider(height: 18),
+                        _DetailLine(
+                          icon: Icons.person_add_alt_1_rounded,
+                          label: 'Covering Faculty',
+                          value: coveringFaculty.displayLabel,
                         ),
                       ],
                     ],
+                    const Divider(height: 18),
+                    _DetailLine(
+                      icon: Icons.groups_outlined,
+                      label: 'Cohort & Batch',
+                      value:
+                          '${cohorts.map((c) => c.name).join(' & ')} · ${_session.batch == 'ALL' ? 'All Students' : 'Batch ${_session.batch}'}',
+                    ),
+                    if (_session.reason != null &&
+                        _session.reason!.trim().isNotEmpty) ...[
+                      const Divider(height: 18),
+                      _DetailLine(
+                        icon: Icons.notes_rounded,
+                        label: 'Reason / Note',
+                        value: _session.reason!.trim(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+
+              // Covering Faculty dedicated action (Give Slot Back)
+              if (isCoveringFaculty) ...[
+                const SizedBox(height: 14),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppTheme.cancelledStyle.foreground,
                   ),
-                );
-              }),
-          ],
-        );
-      },
+                  onPressed: _busyAction ? null : _handleWithdrawCoverage,
+                  icon: _busyAction
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.assignment_return_outlined, size: 18),
+                  label: const Text('Give Slot Back'),
+                ),
+              ]
+              // Owner / Admin / CR Action Buttons
+              else if (canEdit || canManagePoll) ...[
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (canEdit)
+                      FilledButton.icon(
+                        onPressed: _busyAction ? null : _openRescheduleSheet,
+                        icon: const Icon(Icons.edit_calendar_rounded, size: 18),
+                        label: const Text('Update / Reschedule'),
+                      ),
+                    if (canUndo)
+                      OutlinedButton.icon(
+                        onPressed: _busyAction ? null : _handleUndo,
+                        icon: const Icon(Icons.undo_rounded, size: 18),
+                        label: const Text('Undo Last Change'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.pendingStyle.foreground,
+                          side: BorderSide(color: AppTheme.pendingStyle.border),
+                        ),
+                      ),
+                    if (canManagePoll && widget.onCreatePoll != null)
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          widget.onCreatePoll!();
+                        },
+                        icon: const Icon(Icons.how_to_vote_outlined, size: 18),
+                        label: const Text('Open Reschedule Poll'),
+                      ),
+                  ],
+                ),
+              ],
+
+              // Change History Timeline
+              const SizedBox(height: 22),
+              const Text(
+                'Change History',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.inkPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (_loadingHistory)
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Center(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              else if (_history.isEmpty)
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surfaceTint,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppTheme.cardBorder),
+                  ),
+                  child: const Text(
+                    'No changes recorded for this session yet. Following the base timetable.',
+                    style: TextStyle(fontSize: 12.5, color: AppTheme.inkMuted),
+                  ),
+                )
+              else
+                ..._history.map((entry) {
+                  final actor = service.resolveActorName(
+                    entry.changedBy,
+                    currentUid: profile.id,
+                  );
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.cardBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            InfoPill(
+                              label: entry.actionLabel,
+                              foreground: entry.isUndo
+                                  ? AppTheme.pendingStyle.foreground
+                                  : AppTheme.primaryIndigo,
+                              background: entry.isUndo
+                                  ? AppTheme.pendingStyle.background
+                                  : const Color(0xFFEEF2FF),
+                              border: entry.isUndo
+                                  ? AppTheme.pendingStyle.border
+                                  : const Color(0xFFC7D2FE),
+                            ),
+                            if (entry.isUndone) ...[
+                              const SizedBox(width: 6),
+                              const InfoPill(label: 'Undone'),
+                            ],
+                            const Spacer(),
+                            Text(
+                              DateTimeUtils.formatTimestampIst(entry.createdAt),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppTheme.inkMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'By $actor · ${entry.previousState['status'] ?? ''} → ${entry.newState['status'] ?? ''}',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.inkPrimary,
+                          ),
+                        ),
+                        if (entry.reason != null &&
+                            entry.reason!.trim().isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            entry.reason!.trim(),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.secondarySlate,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                }),
+            ],
+          );
+        },
+      ),
     );
   }
 }

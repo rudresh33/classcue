@@ -142,12 +142,21 @@ class _OpenSlotsTabState extends State<OpenSlotsTab> {
   }
 
   Future<void> _offerToCover(LectureSession session) async {
+    if (session.isFacultyTba) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'TBA (unassigned faculty) sessions cannot be covered. An admin must assign a faculty member first.',
+          ),
+        ),
+      );
+      return;
+    }
     final auth = context.read<AuthProvider>();
     final service = auth.service;
     final profile = auth.profile!;
     final origCourse = service.courseById(session.courseId);
     final room = service.roomById(session.roomId);
-    final faculty = service.facultyById(session.facultyId);
     final eligibleCourses = service.eligibleCoveringCoursesForSession(
       session,
       profile.id,
@@ -517,7 +526,10 @@ class _OpenSlotsTabState extends State<OpenSlotsTab> {
                           const Divider(height: 12),
                           _DialogSummaryRow(
                             label: 'Primary Faculty',
-                            value: faculty?.displayLabel ?? 'Faculty',
+                            value: service.facultyDisplayLabel(
+                              session.facultyId,
+                              fallback: 'Faculty',
+                            ),
                           ),
                           const Divider(height: 12),
                           _DialogSummaryRow(

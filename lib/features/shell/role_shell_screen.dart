@@ -41,9 +41,30 @@ class RoleShellScreen extends StatefulWidget {
   State<RoleShellScreen> createState() => _RoleShellScreenState();
 }
 
-class _RoleShellScreenState extends State<RoleShellScreen> {
+class _RoleShellScreenState extends State<RoleShellScreen>
+    with WidgetsBindingObserver {
   int _selectedIndex = 0;
   int _openChangeLogTick = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      context.read<AuthProvider>().refreshProfile();
+      context.read<TimetableProvider>().onAppResumed();
+    }
+  }
 
   @override
   void didUpdateWidget(covariant RoleShellScreen oldWidget) {

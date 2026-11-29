@@ -130,6 +130,7 @@ class _AlertsLogTabState extends State<AlertsLogTab> {
                     ('room_change', 'Room'),
                     ('cover_opt_in', 'Covered'),
                     ('permanent_update', 'Permanent'),
+                    ('status_update', 'Restored / Status'),
                     ('undo', 'Undo'),
                   ])
                     Padding(
@@ -159,6 +160,9 @@ class _AlertsLogTabState extends State<AlertsLogTab> {
             else
               ...filteredHistory.map((entry) {
                 final courseId =
+                    (entry.actionType == 'cover_opt_in'
+                        ? entry.newState['covering_course_id'] as String?
+                        : null) ??
                     entry.newState['course_id'] as String? ??
                     entry.previousState['course_id'] as String?;
                 final course = service.courseById(courseId);

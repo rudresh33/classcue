@@ -73,152 +73,21 @@ class _PollsTabState extends State<PollsTab> {
     if (data.options.isEmpty) return;
     final service = context.read<AuthProvider>().service;
 
-    // Default to highest-voted option
-    final sorted = [...data.options]
-      ..sort((a, b) => b.voteCount.compareTo(a.voteCount));
-    String selectedOptionId = sorted.first.optionId;
-    bool allowEarlyClose = !data.isVotingOpen;
-    final reasonCtrl = TextEditingController(
-      text: 'Confirmed via class reschedule poll',
-    );
-
-    final result = await showDialog<bool>(
+    final result = await showDialog<_ConfirmPollSelection>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-              ),
-              title: const Text(
-                'Confirm Replacement Slot',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Select the slot to confirm. The lecture session will be moved atomically after conflict verification.',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: AppTheme.inkMuted,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    ...data.options.map((opt) {
-                      final room = service.roomById(opt.proposedRoomId);
-                      final isChosen = opt.optionId == selectedOptionId;
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: isChosen
-                                ? AppTheme.primaryIndigo
-                                : AppTheme.cardBorder,
-                            width: isChosen ? 1.5 : 1,
-                          ),
-                          color: isChosen
-                              ? const Color(0xFFEEF2FF)
-                              : Colors.white,
-                        ),
-                        child: ListTile(
-                          dense: true,
-                          leading: Icon(
-                            isChosen
-                                ? Icons.radio_button_checked_rounded
-                                : Icons.radio_button_off_rounded,
-                            color: isChosen
-                                ? AppTheme.primaryIndigo
-                                : AppTheme.inkMuted,
-                          ),
-                          title: Text(
-                            DateTimeUtils.formatSlotSummary(
-                              opt.proposedDate,
-                              opt.proposedStartTime,
-                              opt.proposedEndTime,
-                            ),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          subtitle: Text(
-                            '${room?.displayLabel ?? 'Original room'} · ${opt.voteCount} ${opt.voteCount == 1 ? 'vote' : 'votes'}',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          onTap: () => setDialogState(
-                            () => selectedOptionId = opt.optionId,
-                          ),
-                        ),
-                      );
-                    }),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: reasonCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Confirmation note',
-                        isDense: true,
-                      ),
-                    ),
-                    if (data.isVotingOpen) ...[
-                      const SizedBox(height: 8),
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        title: const Text(
-                          'Close voting early & confirm now',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        subtitle: Text(
-                          'Voting is scheduled to close ${DateTimeUtils.formatTimestampIst(data.poll.closesAt)}.',
-                          style: const TextStyle(fontSize: 11.5),
-                        ),
-                        value: allowEarlyClose,
-                        onChanged: (v) =>
-                            setDialogState(() => allowEarlyClose = v ?? false),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              actions: [
-                OutlinedButton(
-                  onPressed: () => Navigator.of(dialogCtx).pop(false),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: (data.isVotingOpen && !allowEarlyClose)
-                      ? null
-                      : () => Navigator.of(dialogCtx).pop(true),
-                  child: const Text('Confirm Slot'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (_) => _ConfirmPollOptionDialog(data: data, service: service),
     );
 
-    if (result != true || !mounted) {
-      reasonCtrl.dispose();
-      return;
-    }
+    if (result == null || !mounted) return;
 
     setState(() => _busyPollId = data.poll.id);
     try {
       await context.read<PollsProvider>().confirmOption(
         pollId: data.poll.id,
-        optionId: selectedOptionId,
-        reason: reasonCtrl.text,
-        allowEarlyClose: data.isVotingOpen ? allowEarlyClose : false,
+        optionId: result.optionId,
+        reason: result.reason,
+        allowEarlyClose: result.allowEarlyClose,
       );
       if (!mounted) return;
       await context.read<TimetableProvider>().refreshAll(silent: true);
@@ -234,7 +103,6 @@ class _PollsTabState extends State<PollsTab> {
         context,
       ).showSnackBar(SnackBar(content: Text(DateTimeUtils.prettifyError(e))));
     } finally {
-      reasonCtrl.dispose();
       if (mounted) setState(() => _busyPollId = null);
     }
   }
@@ -395,11 +263,12 @@ class _PollCard extends StatelessWidget {
         data.poll.isPastConfirmationWindow) {
       return false;
     }
-    // NEVER show Confirm button to CRs — only Assigned Faculty & Admin
+    // Audit C1 + TBA: ONLY active primary faculty or Admin can confirm polls
+    // (explicitly excludes CRs, covering faculty, and non-admin TBA sessions).
     if (profile.isAdmin) return true;
     if (profile.isFaculty && data.session != null) {
-      return data.session!.facultyId == profile.id ||
-          data.session!.coveringFacultyId == profile.id;
+      return data.session!.facultyId != null &&
+          data.session!.facultyId == profile.id;
     }
     return false;
   }
@@ -409,8 +278,8 @@ class _PollCard extends StatelessWidget {
     if (profile.isAdmin) return true;
     if (data.poll.createdBy == profile.id) return true;
     if (profile.isFaculty && data.session != null) {
-      return data.session!.facultyId == profile.id ||
-          data.session!.coveringFacultyId == profile.id;
+      return data.session!.facultyId != null &&
+          data.session!.facultyId == profile.id;
     }
     return false;
   }
@@ -465,10 +334,21 @@ class _PollCard extends StatelessWidget {
             ),
             if (session != null) ...[
               const SizedBox(height: 6),
+              // Audit C6: Always display originalDate/originalStartTime/originalEndTime when present
               Text(
-                'Original slot: ${DateTimeUtils.formatSlotSummary(session.sessionDate, session.startTime, session.endTime)}${session.batch != 'ALL' ? ' · Batch ${session.batch}' : ''}',
+                'Original slot: ${DateTimeUtils.formatSlotSummary(session.originalDate ?? session.sessionDate, session.originalStartTime ?? session.preCoverageStartTime ?? session.startTime, session.originalEndTime ?? session.preCoverageEndTime ?? session.endTime)}${session.batch != 'ALL' ? ' · Batch ${session.batch}' : ''}',
                 style: const TextStyle(fontSize: 12, color: AppTheme.inkMuted),
               ),
+              if (session.isFacultyTba) ...[
+                const SizedBox(height: 5),
+                InfoPill(
+                  label: 'Faculty TBA · Admin confirmation required',
+                  icon: Icons.person_off_outlined,
+                  foreground: AppTheme.pendingStyle.foreground,
+                  background: AppTheme.pendingStyle.background,
+                  border: AppTheme.pendingStyle.border,
+                ),
+              ],
             ],
             const SizedBox(height: 4),
             Text(
@@ -691,6 +571,168 @@ class _PollCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ConfirmPollSelection {
+  const _ConfirmPollSelection({
+    required this.optionId,
+    required this.reason,
+    required this.allowEarlyClose,
+  });
+
+  final String optionId;
+  final String reason;
+  final bool allowEarlyClose;
+}
+
+/// Stateful dialog that owns and disposes its own `TextEditingController` cleanly
+/// after the dialog exit animation completes (Audit C6).
+class _ConfirmPollOptionDialog extends StatefulWidget {
+  const _ConfirmPollOptionDialog({required this.data, required this.service});
+
+  final PollViewData data;
+  final dynamic service;
+
+  @override
+  State<_ConfirmPollOptionDialog> createState() =>
+      _ConfirmPollOptionDialogState();
+}
+
+class _ConfirmPollOptionDialogState extends State<_ConfirmPollOptionDialog> {
+  late String _selectedOptionId;
+  late bool _allowEarlyClose;
+  late final TextEditingController _reasonCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final sorted = [...widget.data.options]
+      ..sort((a, b) => b.voteCount.compareTo(a.voteCount));
+    _selectedOptionId = sorted.first.optionId;
+    _allowEarlyClose = !widget.data.isVotingOpen;
+    _reasonCtrl = TextEditingController(
+      text: 'Confirmed via class reschedule poll',
+    );
+  }
+
+  @override
+  void dispose() {
+    _reasonCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final votingOpenNow = widget.data.isVotingOpen;
+
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      title: const Text(
+        'Confirm Replacement Slot',
+        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Select the slot to confirm. The lecture session will be moved atomically after conflict verification.',
+              style: TextStyle(fontSize: 12.5, color: AppTheme.inkMuted),
+            ),
+            const SizedBox(height: 12),
+            ...widget.data.options.map((opt) {
+              final room = widget.service.roomById(opt.proposedRoomId);
+              final isChosen = opt.optionId == _selectedOptionId;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isChosen
+                        ? AppTheme.primaryIndigo
+                        : AppTheme.cardBorder,
+                    width: isChosen ? 1.5 : 1,
+                  ),
+                  color: isChosen ? const Color(0xFFEEF2FF) : Colors.white,
+                ),
+                child: ListTile(
+                  dense: true,
+                  leading: Icon(
+                    isChosen
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.radio_button_off_rounded,
+                    color: isChosen
+                        ? AppTheme.primaryIndigo
+                        : AppTheme.inkMuted,
+                  ),
+                  title: Text(
+                    DateTimeUtils.formatSlotSummary(
+                      opt.proposedDate,
+                      opt.proposedStartTime,
+                      opt.proposedEndTime,
+                    ),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${room?.displayLabel ?? 'Original room'} · ${opt.voteCount} ${opt.voteCount == 1 ? 'vote' : 'votes'}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  onTap: () => setState(() => _selectedOptionId = opt.optionId),
+                ),
+              );
+            }),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _reasonCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Confirmation note',
+                isDense: true,
+              ),
+            ),
+            if (votingOpenNow) ...[
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text(
+                  'Close voting early & confirm now',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  'Voting is scheduled to close ${DateTimeUtils.formatTimestampIst(widget.data.poll.closesAt)}.',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                value: _allowEarlyClose,
+                onChanged: (v) => setState(() => _allowEarlyClose = v ?? false),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        OutlinedButton(
+          onPressed: () => Navigator.of(context).pop(null),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: (votingOpenNow && !_allowEarlyClose)
+              ? null
+              : () => Navigator.of(context).pop(
+                  _ConfirmPollSelection(
+                    optionId: _selectedOptionId,
+                    reason: _reasonCtrl.text,
+                    allowEarlyClose: votingOpenNow ? _allowEarlyClose : false,
+                  ),
+                ),
+          child: const Text('Confirm Slot'),
+        ),
+      ],
     );
   }
 }

@@ -128,14 +128,18 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
   Future<void> _loadEligibleSessions() async {
     try {
       final today = DateTimeUtils.todayIst();
+      final nowUtc = DateTime.now().toUtc();
       final sessions = await _service.fetchSessionsInRange(
         startDate: today,
         endDate: today.add(const Duration(days: 21)),
       );
       final filtered = sessions.where((s) {
+        // Audit C5: exclude covered sessions and already-ended today slots
+        if (s.isCovered) return false;
+        if (!s.endUtc.isAfter(nowUtc)) return false;
         if (_profile.isAdmin || _profile.isCr) return true;
         if (_profile.isFaculty) {
-          return s.facultyId == _profile.id;
+          return s.facultyId != null && s.facultyId == _profile.id;
         }
         return false;
       }).toList();
@@ -374,12 +378,29 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
     setState(() => _options.removeAt(index));
   }
 
+  bool get _hasConflictedOption =>
+      _options.any((o) => o.conflict?.hasConflict == true || o.error != null);
+
+  bool get _isCheckingAnyOption => _options.any((o) => o.checking);
+
   Future<void> _submit() async {
     final session = _selectedSession;
     if (session == null) return;
 
     if (_options.length < 2) {
       _showSnack('Add at least 2 proposed slots before publishing the poll.');
+      return;
+    }
+
+    if (_isCheckingAnyOption) {
+      _showSnack('Wait for conflict verification to finish on all options.');
+      return;
+    }
+
+    if (_hasConflictedOption) {
+      _showSnack(
+        'Remove or fix conflicted option(s) before publishing the poll.',
+      );
       return;
     }
 
@@ -966,221 +987,268 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
   Widget build(BuildContext context) {
     final rooms = _service.rooms;
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        12,
-        20,
-        20 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: DraggableScrollableSheet(
-        initialChildSize: 0.88,
-        minChildSize: 0.55,
-        maxChildSize: 0.96,
-        expand: false,
-        builder: (context, scrollCtrl) {
-          return ListView(
-            controller: scrollCtrl,
-            children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppTheme.cardBorder,
-                    borderRadius: BorderRadius.circular(999),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          12,
+          20,
+          20 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: DraggableScrollableSheet(
+          initialChildSize: 0.88,
+          minChildSize: 0.55,
+          maxChildSize: 0.96,
+          expand: false,
+          builder: (context, scrollCtrl) {
+            return ListView(
+              controller: scrollCtrl,
+              children: [
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppTheme.cardBorder,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              const Text(
-                'Create Reschedule Poll',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.inkPrimary,
-                ),
-              ),
-              const SizedBox(height: 3),
-              const Text(
-                'Pick 2–4 conflict-free replacement slots. Students vote anonymously; assigned faculty confirms the winning slot.',
-                style: TextStyle(fontSize: 12.5, color: AppTheme.inkMuted),
-              ),
-              const SizedBox(height: 14),
-
-              if (_loadingSessions)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (_eligibleSessions.isEmpty)
-                const EmptyStateView(
-                  icon: Icons.event_busy_outlined,
-                  title: 'No upcoming sessions found',
-                  subtitle: 'There are no upcoming lecture sessions in the next 3 weeks eligible for a reschedule poll.',
-                )
-              else ...[
-                // Target session dropdown
-                DropdownButtonFormField<String>(
-                  initialValue: _selectedSession?.id,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Target Lecture Session',
-                    prefixIcon: Icon(Icons.class_outlined),
-                  ),
-                  items: _eligibleSessions.map((s) {
-                    final course = _service.courseById(s.courseId);
-                    return DropdownMenuItem(
-                      value: s.id,
-                      child: Text(
-                        '${course?.code ?? ''} · ${DateTimeUtils.formatSlotSummary(s.sessionDate, s.startTime, s.endTime)}${s.batch != 'ALL' ? ' (${s.batch})' : ''}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    );
-                  }).toList(),
-                  onChanged: widget.initialSession != null
-                      ? null
-                      : (id) {
-                          if (id == null) return;
-                          final s = _eligibleSessions.firstWhere(
-                            (e) => e.id == id,
-                          );
-                          _onSessionSelected(s);
-                        },
                 ),
                 const SizedBox(height: 14),
-
-                // Voting deadline (IST)
                 const Text(
-                  'Voting Closes (IST)',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  'Create Reschedule Poll',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.inkPrimary,
+                  ),
                 ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final today = DateTimeUtils.todayIst();
-                          final picked = await showDatePicker(
-                            context: context,
-                            initialDate: _closesAtIstDate.isBefore(today)
-                                ? today
-                                : _closesAtIstDate,
-                            firstDate: today,
-                            lastDate: today.add(const Duration(days: 30)),
-                          );
-                          if (picked != null) {
-                            setState(() => _closesAtIstDate = picked);
-                          }
-                        },
-                        icon: const Icon(
-                          Icons.calendar_today_rounded,
-                          size: 15,
-                        ),
-                        label: Text(
-                          DateTimeUtils.formatCampusDate(_closesAtIstDate),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await showTimePicker(
-                            context: context,
-                            initialTime: _closesAtIstTime,
-                          );
-                          if (picked != null) {
-                            setState(() => _closesAtIstTime = picked);
-                          }
-                        },
-                        icon: const Icon(Icons.timer_outlined, size: 16),
-                        label: Text(
-                          '${DateTimeUtils.formatTimeOfDay(_closesAtIstTime)} IST',
-                        ),
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 3),
+                const Text(
+                  'Pick 2–4 conflict-free replacement slots. Students vote anonymously; assigned faculty confirms the winning slot.',
+                  style: TextStyle(fontSize: 12.5, color: AppTheme.inkMuted),
                 ),
                 const SizedBox(height: 14),
 
-                // Smart Free-Slot Picker
-                _buildSmartSlotPicker(),
-                const SizedBox(height: 16),
-
-                // Selected poll options list
-                Row(
-                  children: [
-                    Text(
-                      'Selected Poll Options (${_options.length}/4)',
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                      ),
+                if (_loadingSessions)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_eligibleSessions.isEmpty)
+                  const EmptyStateView(
+                    icon: Icons.event_busy_outlined,
+                    title: 'No upcoming sessions found',
+                    subtitle: 'There are no upcoming lecture sessions in the next 3 weeks eligible for a reschedule poll.',
+                  )
+                else ...[
+                  // Target session dropdown
+                  DropdownButtonFormField<String>(
+                    initialValue: _selectedSession?.id,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Target Lecture Session',
+                      prefixIcon: Icon(Icons.class_outlined),
                     ),
-                    const Spacer(),
-                    if (_options.length < 2)
-                      const Text(
-                        'Add at least 2',
+                    items: _eligibleSessions.map((s) {
+                      final course = _service.courseById(s.courseId);
+                      return DropdownMenuItem(
+                        value: s.id,
+                        child: Text(
+                          '${course?.code ?? ''} · ${DateTimeUtils.formatSlotSummary(s.sessionDate, s.startTime, s.endTime)}${s.batch != 'ALL' ? ' (${s.batch})' : ''}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: widget.initialSession != null
+                        ? null
+                        : (id) {
+                            if (id == null) return;
+                            final s = _eligibleSessions.firstWhere(
+                              (e) => e.id == id,
+                            );
+                            _onSessionSelected(s);
+                          },
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Voting deadline (IST)
+                  const Text(
+                    'Voting Closes (IST)',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final today = DateTimeUtils.todayIst();
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: _closesAtIstDate.isBefore(today)
+                                  ? today
+                                  : _closesAtIstDate,
+                              firstDate: today,
+                              lastDate: today.add(const Duration(days: 30)),
+                            );
+                            if (picked != null) {
+                              setState(() => _closesAtIstDate = picked);
+                            }
+                          },
+                          icon: const Icon(
+                            Icons.calendar_today_rounded,
+                            size: 15,
+                          ),
+                          label: Text(
+                            DateTimeUtils.formatCampusDate(_closesAtIstDate),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await showTimePicker(
+                              context: context,
+                              initialTime: _closesAtIstTime,
+                            );
+                            if (picked != null) {
+                              setState(() => _closesAtIstTime = picked);
+                            }
+                          },
+                          icon: const Icon(Icons.timer_outlined, size: 16),
+                          label: Text(
+                            '${DateTimeUtils.formatTimeOfDay(_closesAtIstTime)} IST',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Smart Free-Slot Picker
+                  _buildSmartSlotPicker(),
+                  const SizedBox(height: 16),
+
+                  // Selected poll options list
+                  Row(
+                    children: [
+                      Text(
+                        'Selected Poll Options (${_options.length}/4)',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (_options.length < 2)
+                        const Text(
+                          'Add at least 2',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.inkMuted,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+
+                  if (_options.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppTheme.surfaceTint,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppTheme.cardBorder),
+                      ),
+                      child: const Text(
+                        'Tap "+ Add" on 2–4 conflict-free suggestions above, or expand "Add custom slot manually" below.',
                         style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 12.5,
                           color: AppTheme.inkMuted,
                         ),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 8),
+                    )
+                  else
+                    for (int i = 0; i < _options.length; i++)
+                      _buildSelectedOptionCard(i, rooms),
 
-                if (_options.isEmpty)
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppTheme.surfaceTint,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppTheme.cardBorder),
-                    ),
-                    child: const Text(
-                      'Tap "+ Add" on 2–4 conflict-free suggestions above, or expand "Add custom slot manually" below.',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: AppTheme.inkMuted,
+                  const SizedBox(height: 10),
+                  _buildManualCustomBuilder(rooms),
+
+                  const SizedBox(height: 16),
+                  if (_hasConflictedOption) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.cancelledStyle.background,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: AppTheme.cancelledStyle.border,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            size: 17,
+                            color: AppTheme.cancelledStyle.foreground,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'One or more selected options have a slot conflict. Change the room or remove the conflicted option to publish.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.cancelledStyle.foreground,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  )
-                else
-                  for (int i = 0; i < _options.length; i++)
-                    _buildSelectedOptionCard(i, rooms),
-
-                const SizedBox(height: 10),
-                _buildManualCustomBuilder(rooms),
-
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: (_submitting || _options.length < 2)
-                      ? null
-                      : _submit,
-                  icon: _submitting
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.how_to_vote_rounded, size: 18),
-                  label: Text(
-                    _options.length < 2
-                        ? 'Select at Least 2 Slots to Publish'
-                        : 'Publish Reschedule Poll (${_options.length} Options)',
+                    const SizedBox(height: 10),
+                  ],
+                  FilledButton.icon(
+                    onPressed:
+                        (_submitting ||
+                            _options.length < 2 ||
+                            _hasConflictedOption ||
+                            _isCheckingAnyOption)
+                        ? null
+                        : _submit,
+                    icon: _submitting
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.how_to_vote_rounded, size: 18),
+                    label: Text(
+                      _options.length < 2
+                          ? 'Select at Least 2 Slots to Publish'
+                          : _isCheckingAnyOption
+                          ? 'Verifying Slot Conflicts...'
+                          : _hasConflictedOption
+                          ? 'Resolve Option Conflict First'
+                          : 'Publish Reschedule Poll (${_options.length} Options)',
+                    ),
                   ),
-                ),
+                ],
               ],
-            ],
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

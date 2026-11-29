@@ -4,21 +4,21 @@ import 'package:provider/provider.dart';
 import '../../core/models/models.dart';
 import '../../core/services/supabase_service.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/utils/csv_timetable_parser.dart';
 import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/widgets.dart';
 import '../auth/auth_provider.dart';
 import '../polls/polls_provider.dart';
 import '../timetable/timetable_provider.dart';
+import 'admin_rollover_section.dart';
 import 'admin_user_cohort_sheets.dart';
 
 enum _AdminSection { rollover, faculty, users, maintenance }
 
 /// Admin Reusability Suite with 4-segment switcher:
-/// - `Rollover`: CSV Semester Timetable Import (Dry-Run + Atomic Publish)
-/// - `Faculty`: Mid-Term Faculty Reassignment (`reassign_course_faculty`)
+/// - `Rollover`: Guided 3-Step Semester Timetable Rollover (Visual Builder + CSV)
+/// - `Faculty`: Assign TBA & Mid-Term Faculty Reassignment (`reassign_course_faculty`)
 /// - `Users`: Searchable User Directory + Cohort Management/Promotion
-/// - `Maintenance`: Session Generator & Expire Stale Polls
+/// - `Maintenance`: Server-side exact counts (`admin_overview_counts`), Session Generator & Stale Polls
 class AdminToolsTab extends StatefulWidget {
   const AdminToolsTab({super.key});
 
@@ -27,27 +27,18 @@ class AdminToolsTab extends StatefulWidget {
 }
 
 class _AdminToolsTabState extends State<AdminToolsTab> {
+  static const String _tbaFacultyKey = '__TBA__';
+
   _AdminSection _section = _AdminSection.rollover;
 
-  // --- Rollover (CSV Import) state ---
-  final _csvCtrl = TextEditingController();
-  late DateTime _importEffFrom;
-  DateTime? _importEffTo;
-  bool _replaceExisting = true;
-  int _generateDays = 21;
-  bool _validatingCsv = false;
-  bool _publishingCsv = false;
-  List<String> _localCsvErrors = [];
-  TimetableImportResult? _dryRunResult;
-  String? _validatedFingerprint;
-
-  // --- Faculty Reassignment state ---
+  // --- Faculty Reassignment & TBA Assignment state ---
   String? _reassignCourseId;
-  String? _reassignOldFacultyId;
+  String? _reassignOldFacultyId; // null or _tbaFacultyKey or faculty UUID
   String? _reassignNewFacultyId;
   late DateTime _reassignEffFrom;
   final _reassignReasonCtrl = TextEditingController();
   bool _reassigning = false;
+  String? _reassignError;
 
   // --- Users & Cohorts state ---
   List<AdminUserEntry> _users = [];
@@ -58,7 +49,7 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
   // --- Maintenance state ---
   late DateTime _startDate;
   late DateTime _endDate;
-  Map<String, int>? _counts;
+  AdminOverviewCounts? _counts;
   bool _loadingCounts = true;
   bool _generating = false;
   bool _expiring = false;
@@ -69,210 +60,92 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
   void initState() {
     super.initState();
     final today = DateTimeUtils.todayIst();
-    _importEffFrom = today;
     _reassignEffFrom = today;
     _startDate = DateTimeUtils.mondayOfWeek(today);
     _endDate = _startDate.add(const Duration(days: 20));
-    _csvCtrl.addListener(_invalidateDryRunIfDirty);
     _userSearchCtrl.addListener(() => setState(() {}));
 
-    final courses = _service.courses;
-    if (courses.isNotEmpty) {
-      _selectCourseForReassign(courses.first.id);
-    }
+    _syncReassignSelection();
     _loadCounts();
   }
 
   @override
   void dispose() {
-    _csvCtrl.dispose();
     _reassignReasonCtrl.dispose();
     _userSearchCtrl.dispose();
     super.dispose();
   }
 
-  String _currentImportFingerprint() {
-    return [
-      _csvCtrl.text,
-      DateTimeUtils.toSqlDate(_importEffFrom),
-      _importEffTo != null ? DateTimeUtils.toSqlDate(_importEffTo!) : '',
-      '$_replaceExisting',
-      '$_generateDays',
-    ].join('|');
+  bool _courseHasTbaSlots(String courseId) {
+    final todayStr = DateTimeUtils.toSqlDate(DateTimeUtils.todayIst());
+    return _service.baseTimetableEntries.any(
+      (bt) =>
+          bt.courseId == courseId &&
+          bt.isFacultyTba &&
+          (bt.effectiveTo == null || bt.effectiveTo!.compareTo(todayStr) >= 0),
+    );
   }
 
-  void _invalidateDryRunIfDirty() {
-    if (_dryRunResult != null &&
-        _validatedFingerprint != _currentImportFingerprint()) {
-      setState(() {
-        _dryRunResult = null;
-        _validatedFingerprint = null;
-      });
-    }
-  }
-
-  bool get _canPublishCsv =>
-      _dryRunResult != null &&
-      _dryRunResult!.valid &&
-      _validatedFingerprint == _currentImportFingerprint() &&
-      !_validatingCsv &&
-      !_publishingCsv;
-
-  void _insertSampleTemplate() {
-    final activeCohorts = _service.cohorts.where((c) => c.isActive).toList();
-    final activeFaculty = _service.activeFaculty;
-    final rooms = _service.rooms;
-
-    final c1 = activeCohorts.isNotEmpty ? activeCohorts.first.code : 'IDS-SEM7';
-    final c2 = activeCohorts.length > 1 ? activeCohorts[1].code : 'IDS-SEM9';
-    final f1 = activeFaculty.isNotEmpty
-        ? (activeFaculty.first.facultyCode ?? 'VP')
-        : 'VP';
-    final f2 = activeFaculty.length > 1
-        ? (activeFaculty[1].facultyCode ?? 'ML')
-        : 'ML';
-    final r1 = rooms.isNotEmpty ? rooms.first.roomNumber : 'FF13';
-    final r2 = rooms.length > 1 ? rooms[1].roomNumber : 'FF5';
-
-    setState(() {
-      _csvCtrl.text = CsvTimetableParser.sampleTemplate(
-        cohort1: c1,
-        cohort2: c2,
-        faculty1: f1,
-        faculty2: f2,
-        room1: r1,
-        room2: r2,
-      );
-      _localCsvErrors = [];
-      _dryRunResult = null;
-      _validatedFingerprint = null;
-    });
-  }
-
-  Future<void> _runCsvDryRun() async {
-    final parsed = CsvTimetableParser.parse(_csvCtrl.text);
-    if (parsed.hasErrors) {
-      setState(() {
-        _localCsvErrors = parsed.errors;
-        _dryRunResult = null;
-        _validatedFingerprint = null;
-      });
+  /// Ensures `_reassignCourseId`, `_reassignOldFacultyId`, and `_reassignNewFacultyId`
+  /// always match live `_service.courses` and `_service.activeFaculty` (Audit D5 + TBA).
+  void _syncReassignSelection({bool notify = false}) {
+    final courses = _service.courses;
+    if (courses.isEmpty) {
+      _reassignCourseId = null;
+      _reassignOldFacultyId = null;
+      _reassignNewFacultyId = null;
+      if (notify && mounted) setState(() {});
       return;
     }
 
-    setState(() {
-      _validatingCsv = true;
-      _localCsvErrors = [];
-      _dryRunResult = null;
-      _validatedFingerprint = null;
-    });
-
-    try {
-      final res = await _service.importSemesterTimetable(
-        effectiveFrom: _importEffFrom,
-        effectiveTo: _importEffTo,
-        rows: parsed.rows,
-        replaceExisting: _replaceExisting,
-        generateDays: _generateDays,
-        dryRun: true,
-      );
-      if (!mounted) return;
-      setState(() {
-        _dryRunResult = res;
-        _validatedFingerprint = res.valid ? _currentImportFingerprint() : null;
-        _validatingCsv = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _localCsvErrors = [DateTimeUtils.prettifyError(e)];
-        _validatingCsv = false;
-      });
+    if (_reassignCourseId == null ||
+        !courses.any((c) => c.id == _reassignCourseId)) {
+      // Prefer a course with TBA slots first so admins immediately spot unassigned courses
+      final tbaCourse = courses.where((c) => _courseHasTbaSlots(c.id)).toList();
+      _reassignCourseId = tbaCourse.isNotEmpty
+          ? tbaCourse.first.id
+          : courses.first.id;
     }
-  }
 
-  Future<void> _publishCsvTimetable() async {
-    if (!_canPublishCsv) return;
-    final parsed = CsvTimetableParser.parse(_csvCtrl.text);
-    if (parsed.hasErrors) return;
-
-    final dry = _dryRunResult!;
-    final confirmed = await ConfirmActionDialog.show(
-      context,
-      title: 'Publish Semester Timetable?',
-      subtitle: 'This atomically commits the validated CSV timetable, updates recurring slots, generates dated sessions, and notifies affected students & faculty.',
-      rows: [
-        ConfirmationDetailRow(
-          label: 'Effective Window',
-          value:
-              '${DateTimeUtils.formatCampusDateFull(_importEffFrom)}${_importEffTo != null ? ' → ${DateTimeUtils.formatCampusDateFull(_importEffTo!)}' : ' onward'}',
-        ),
-        ConfirmationDetailRow(
-          label: 'Slots & Courses',
-          value:
-              '${dry.newBaseSlots} new weekly slots · ${dry.newCourses} new courses · ${dry.closedBaseSlots} closed slots',
-        ),
-        ConfirmationDetailRow(
-          label: 'Generated Sessions',
-          value:
-              '${dry.generatedSessions} dated lectures ($_generateDays days)',
-        ),
-      ],
-      confirmLabel: 'Publish Timetable',
-      warningText: dry.warnings.isNotEmpty ? dry.warnings.join(' ') : null,
-    );
-    if (!confirmed || !mounted) return;
-
-    setState(() => _publishingCsv = true);
-    try {
-      final res = await _service.importSemesterTimetable(
-        effectiveFrom: _importEffFrom,
-        effectiveTo: _importEffTo,
-        rows: parsed.rows,
-        replaceExisting: _replaceExisting,
-        generateDays: _generateDays,
-        dryRun: false,
-      );
-      await _service.loadReferenceData(force: true);
-      if (!mounted) return;
-      await Future.wait([
-        context.read<TimetableProvider>().refreshAll(silent: true),
-        _loadCounts(),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _publishingCsv = false;
-        _dryRunResult = res;
-        _validatedFingerprint = null;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Published ${res.newBaseSlots} weekly slots and generated ${res.generatedSessions} sessions!',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _publishingCsv = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(DateTimeUtils.prettifyError(e))));
-    }
-  }
-
-  void _selectCourseForReassign(String courseId) {
+    final courseId = _reassignCourseId!;
     final assigned = _service.facultyForCourse(courseId);
-    final oldFid = assigned.isNotEmpty ? assigned.first.facultyId : null;
+    final hasTba = _courseHasTbaSlots(courseId) || assigned.isEmpty;
+
+    final validOldKeys = <String>[
+      if (hasTba) _tbaFacultyKey,
+      ...assigned.map((cf) => cf.facultyId),
+    ];
+
+    if (_reassignOldFacultyId == null ||
+        !validOldKeys.contains(_reassignOldFacultyId)) {
+      _reassignOldFacultyId = validOldKeys.isNotEmpty
+          ? validOldKeys.first
+          : null;
+    }
+
+    final excludeId = _reassignOldFacultyId == _tbaFacultyKey
+        ? null
+        : _reassignOldFacultyId;
     final candidates = _service.activeFaculty
-        .where((f) => f.id != oldFid)
+        .where((f) => f.id != excludeId)
         .toList();
-    setState(() {
-      _reassignCourseId = courseId;
-      _reassignOldFacultyId = oldFid;
+    if (_reassignNewFacultyId == null ||
+        !candidates.any((f) => f.id == _reassignNewFacultyId)) {
       _reassignNewFacultyId = candidates.isNotEmpty
           ? candidates.first.id
           : null;
+    }
+
+    if (notify && mounted) setState(() {});
+  }
+
+  void _selectCourseForReassign(String courseId) {
+    setState(() {
+      _reassignCourseId = courseId;
+      _reassignOldFacultyId = null;
+      _reassignNewFacultyId = null;
+      _reassignError = null;
+      _syncReassignSelection();
     });
   }
 
@@ -282,22 +155,31 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
         _reassignNewFacultyId == null) {
       return;
     }
+    final isTbaAssignment = _reassignOldFacultyId == _tbaFacultyKey;
     final course = _service.courseById(_reassignCourseId);
-    final oldFac = _service.facultyById(_reassignOldFacultyId);
+    final oldFac = isTbaAssignment
+        ? null
+        : _service.facultyById(_reassignOldFacultyId);
     final newFac = _service.facultyById(_reassignNewFacultyId);
 
     final confirmed = await ConfirmActionDialog.show(
       context,
-      title: 'Reassign Course Faculty?',
-      subtitle: 'Splits active base timetable rows and updates future dated sessions from the effective date onward. Students, CRs, and both instructors will be notified.',
+      title: isTbaAssignment
+          ? 'Assign Faculty to TBA Course?'
+          : 'Reassign Course Faculty?',
+      subtitle: isTbaAssignment
+          ? 'Assigns this instructor to all unassigned (TBA) recurring slots and upcoming TBA lecture sessions from the effective date onward.'
+          : 'Splits active base timetable rows and updates future dated sessions from the effective date onward. Students, CRs, and both instructors will be notified.',
       rows: [
         ConfirmationDetailRow(
           label: 'Course',
           value: '${course?.code ?? ''} — ${course?.name ?? ''}',
         ),
         ConfirmationDetailRow(
-          label: 'Instructor Handover',
-          strikethroughOldValue: oldFac?.displayLabel ?? 'Current Faculty',
+          label: isTbaAssignment ? 'TBA Assignment' : 'Instructor Handover',
+          strikethroughOldValue: isTbaAssignment
+              ? 'Faculty TBA (Unassigned)'
+              : (oldFac?.displayLabel ?? 'Current Faculty'),
           value: newFac?.displayLabel ?? 'New Faculty',
         ),
         ConfirmationDetailRow(
@@ -310,39 +192,50 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
             value: _reassignReasonCtrl.text.trim(),
           ),
       ],
-      confirmLabel: 'Confirm Reassignment',
+      confirmLabel: isTbaAssignment
+          ? 'Confirm TBA Assignment'
+          : 'Confirm Reassignment',
     );
     if (!confirmed || !mounted) return;
 
-    setState(() => _reassigning = true);
+    setState(() {
+      _reassigning = true;
+      _reassignError = null;
+    });
     try {
       final res = await _service.reassignCourseFaculty(
         courseId: _reassignCourseId!,
-        oldFacultyId: _reassignOldFacultyId!,
+        oldFacultyId: isTbaAssignment ? null : _reassignOldFacultyId,
         newFacultyId: _reassignNewFacultyId!,
         effectiveFrom: _reassignEffFrom,
         reason: _reassignReasonCtrl.text,
       );
       await _service.loadReferenceData(force: true);
       if (!mounted) return;
-      await context.read<TimetableProvider>().refreshAll(silent: true);
+      await Future.wait([
+        context.read<TimetableProvider>().refreshAll(silent: true),
+        _loadCounts(),
+      ]);
       if (!mounted) return;
       _reassignReasonCtrl.clear();
-      _selectCourseForReassign(_reassignCourseId!);
+      _syncReassignSelection();
       setState(() => _reassigning = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Reassigned ${res['course_code'] ?? course?.code}: ${res['updated_base_slots']} weekly slot(s) and ${res['updated_sessions']} future session(s) updated.',
+            '${isTbaAssignment ? 'Assigned' : 'Reassigned'} ${res['course_code'] ?? course?.code}: ${res['updated_base_slots']} weekly slot(s) and ${res['updated_sessions']} future session(s) updated.',
           ),
         ),
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _reassigning = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(DateTimeUtils.prettifyError(e))));
+      final errMsg = DateTimeUtils.prettifyError(e);
+      setState(() {
+        _reassigning = false;
+        _reassignError = errMsg;
+      });
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(errMsg)));
     }
   }
 
@@ -494,6 +387,7 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
     return RefreshIndicator(
       onRefresh: () async {
         await _service.loadReferenceData(force: true);
+        _syncReassignSelection();
         if (_section == _AdminSection.users) {
           await _loadUsers();
         } else if (_section == _AdminSection.maintenance) {
@@ -528,7 +422,9 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
             onSelectionChanged: (sel) {
               final next = sel.first;
               setState(() => _section = next);
-              if (next == _AdminSection.users && _users.isEmpty) {
+              if (next == _AdminSection.faculty) {
+                _syncReassignSelection(notify: true);
+              } else if (next == _AdminSection.users && _users.isEmpty) {
                 _loadUsers();
               } else if (next == _AdminSection.maintenance && _counts == null) {
                 _loadCounts();
@@ -538,7 +434,16 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
           const SizedBox(height: 14),
 
           if (_section == _AdminSection.rollover)
-            ..._buildRolloverSection()
+            AdminRolloverSection(
+              onPublished: () async {
+                _syncReassignSelection(notify: true);
+                if (!mounted) return;
+                await Future.wait([
+                  context.read<TimetableProvider>().refreshAll(silent: true),
+                  _loadCounts(),
+                ]);
+              },
+            )
           else if (_section == _AdminSection.faculty)
             ..._buildFacultyReassignSection()
           else if (_section == _AdminSection.users)
@@ -551,418 +456,43 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
   }
 
   // ===========================================================================
-  // 1. ROLLOVER (CSV SEMESTER IMPORT)
-  // ===========================================================================
-  List<Widget> _buildRolloverSection() {
-    final today = DateTimeUtils.todayIst();
-    return [
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(15),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Row(
-                children: [
-                  Icon(
-                    Icons.upload_file_rounded,
-                    color: AppTheme.primaryIndigo,
-                    size: 20,
-                  ),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Semester Timetable CSV Rollover',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.inkPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Validate with a full transactional dry-run before publishing new weekly slots and generating dated sessions.',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppTheme.inkMuted,
-                  height: 1.35,
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // Effective From & Optional Effective To
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: _importEffFrom.isBefore(today)
-                              ? today
-                              : _importEffFrom,
-                          firstDate: today,
-                          lastDate: today.add(const Duration(days: 365)),
-                        );
-                        if (picked != null) {
-                          setState(() {
-                            _importEffFrom = picked;
-                            if (_importEffTo != null &&
-                                _importEffTo!.isBefore(picked)) {
-                              _importEffTo = null;
-                            }
-                          });
-                          _invalidateDryRunIfDirty();
-                        }
-                      },
-                      icon: const Icon(Icons.calendar_today_rounded, size: 15),
-                      label: Text(
-                        'From ${DateTimeUtils.formatCampusDate(_importEffFrom)}',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate:
-                              _importEffTo ??
-                              _importEffFrom.add(const Duration(days: 120)),
-                          firstDate: _importEffFrom,
-                          lastDate: _importEffFrom.add(
-                            const Duration(days: 365),
-                          ),
-                        );
-                        if (picked != null) {
-                          setState(() => _importEffTo = picked);
-                          _invalidateDryRunIfDirty();
-                        }
-                      },
-                      icon: const Icon(Icons.event_rounded, size: 15),
-                      label: Text(
-                        _importEffTo != null
-                            ? 'To ${DateTimeUtils.formatCampusDate(_importEffTo!)}'
-                            : 'End Date (Opt.)',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                  ),
-                  if (_importEffTo != null)
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'Clear Effective To',
-                      onPressed: () {
-                        setState(() => _importEffTo = null);
-                        _invalidateDryRunIfDirty();
-                      },
-                      icon: const Icon(Icons.close_rounded, size: 18),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 10),
-
-              SwitchListTile.adaptive(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 0,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: const BorderSide(color: AppTheme.cardBorder),
-                ),
-                title: const Text(
-                  'Replace existing active slots',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-                subtitle: const Text(
-                  'Closes current recurring slots for affected cohorts before inserting new ones.',
-                  style: TextStyle(fontSize: 11.5),
-                ),
-                value: _replaceExisting,
-                onChanged: (v) {
-                  setState(() => _replaceExisting = v);
-                  _invalidateDryRunIfDirty();
-                },
-              ),
-              const SizedBox(height: 10),
-
-              DropdownButtonFormField<int>(
-                key: ValueKey('gen_days_$_generateDays'),
-                initialValue: _generateDays,
-                decoration: const InputDecoration(
-                  labelText: 'Generate Dated Sessions',
-                  prefixIcon: Icon(Icons.auto_awesome_motion_rounded),
-                  isDense: true,
-                ),
-                items: const [
-                  DropdownMenuItem(value: 0, child: Text('0 days (base only)')),
-                  DropdownMenuItem(value: 7, child: Text('7 days (1 week)')),
-                  DropdownMenuItem(value: 14, child: Text('14 days (2 weeks)')),
-                  DropdownMenuItem(value: 21, child: Text('21 days (3 weeks)')),
-                  DropdownMenuItem(value: 30, child: Text('30 days (1 month)')),
-                  DropdownMenuItem(
-                    value: 60,
-                    child: Text('60 days (2 months)'),
-                  ),
-                ],
-                onChanged: (v) {
-                  if (v == null) return;
-                  setState(() => _generateDays = v);
-                  _invalidateDryRunIfDirty();
-                },
-              ),
-              const SizedBox(height: 12),
-
-              Row(
-                children: [
-                  const Text(
-                    'Timetable CSV',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.inkPrimary,
-                    ),
-                  ),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: _insertSampleTemplate,
-                    icon: const Icon(Icons.content_paste_go_rounded, size: 16),
-                    label: const Text('Insert Sample Template'),
-                  ),
-                ],
-              ),
-              TextField(
-                controller: _csvCtrl,
-                maxLines: 8,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
-                decoration: const InputDecoration(
-                  hintText: 'cohort_code,course_code,course_name,faculty_code,room_number,day,start_time,end_time,batch,session_type',
-                  alignLabelWithHint: true,
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _validatingCsv || _publishingCsv
-                          ? null
-                          : _runCsvDryRun,
-                      icon: _validatingCsv
-                          ? const SizedBox(
-                              width: 15,
-                              height: 15,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.fact_check_outlined, size: 17),
-                      label: const Text('Validate (Dry Run)'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: _canPublishCsv ? _publishCsvTimetable : null,
-                      icon: _publishingCsv
-                          ? const SizedBox(
-                              width: 15,
-                              height: 15,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.publish_rounded, size: 17),
-                      label: const Text('Publish Timetable'),
-                    ),
-                  ),
-                ],
-              ),
-
-              // Local CSV parse errors
-              if (_localCsvErrors.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                _buildErrorListCard(_localCsvErrors),
-              ],
-
-              // Dry-Run / Publish Result Card
-              if (_dryRunResult != null) ...[
-                const SizedBox(height: 12),
-                if (!_dryRunResult!.valid)
-                  _buildErrorListCard(_dryRunResult!.errors)
-                else
-                  _buildDryRunSuccessCard(_dryRunResult!),
-              ],
-            ],
-          ),
-        ),
-      ),
-    ];
-  }
-
-  Widget _buildErrorListCard(List<String> errors) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppTheme.cancelledStyle.background,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.cancelledStyle.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.error_outline_rounded,
-                size: 17,
-                color: AppTheme.cancelledStyle.foreground,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Validation Failed (${errors.length})',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.cancelledStyle.foreground,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          ...errors.map(
-            (err) => Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                '• $err',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppTheme.cancelledStyle.foreground,
-                  height: 1.35,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDryRunSuccessCard(TimetableImportResult res) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppTheme.scheduledStyle.background,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.scheduledStyle.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.check_circle_outline_rounded,
-                size: 18,
-                color: AppTheme.scheduledStyle.foreground,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                res.dryRun
-                    ? 'Dry-Run Passed — Ready to Publish'
-                    : 'Timetable Published Successfully',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.scheduledStyle.foreground,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              InfoPill(label: '${res.newCourses} new courses'),
-              InfoPill(label: '${res.closedBaseSlots} closed slots'),
-              InfoPill(label: '${res.newBaseSlots} new base slots'),
-              InfoPill(label: '${res.generatedSessions} generated sessions'),
-            ],
-          ),
-          if (res.warnings.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: AppTheme.pendingStyle.background,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.pendingStyle.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.warning_amber_rounded,
-                        size: 15,
-                        color: AppTheme.pendingStyle.foreground,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        'Warnings (${res.warnings.length})',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.pendingStyle.foreground,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  ...res.warnings.map(
-                    (w) => Padding(
-                      padding: const EdgeInsets.only(bottom: 3),
-                      child: Text(
-                        '• $w',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: Color(0xFF92400E),
-                          height: 1.35,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  // ===========================================================================
-  // 2. FACULTY (MID-TERM REASSIGNMENT)
+  // 2. FACULTY (ASSIGN TBA & MID-TERM REASSIGNMENT)
   // ===========================================================================
   List<Widget> _buildFacultyReassignSection() {
+    _syncReassignSelection();
     final today = DateTimeUtils.todayIst();
     final courses = _service.courses;
-    final assignedList = _reassignCourseId != null
-        ? _service.facultyForCourse(_reassignCourseId!)
+    final selectedCourseId = _reassignCourseId;
+    final assignedList = selectedCourseId != null
+        ? _service.facultyForCourse(selectedCourseId)
         : const <CourseFaculty>[];
-    final currentFaculty = _service.facultyById(_reassignOldFacultyId);
+    final hasTbaOption =
+        selectedCourseId != null &&
+        (_courseHasTbaSlots(selectedCourseId) || assignedList.isEmpty);
+    final isTbaMode = _reassignOldFacultyId == _tbaFacultyKey;
+
+    final oldOptions = <DropdownMenuItem<String>>[
+      if (hasTbaOption)
+        const DropdownMenuItem(
+          value: _tbaFacultyKey,
+          child: Text('TBA — Unassigned slots / course'),
+        ),
+      ...assignedList.map((cf) {
+        final f = _service.facultyById(cf.facultyId);
+        return DropdownMenuItem(
+          value: cf.facultyId,
+          child: Text(
+            f?.displayLabel ?? cf.facultyId,
+            overflow: TextOverflow.ellipsis,
+          ),
+        );
+      }),
+    ];
+
     final candidateFaculty = _service.activeFaculty
-        .where((f) => f.id != _reassignOldFacultyId)
+        .where((f) => isTbaMode || f.id != _reassignOldFacultyId)
         .toList();
+    final isFutureHandover = !isTbaMode && _reassignEffFrom.isAfter(today);
 
     return [
       Card(
@@ -979,19 +509,21 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
                     size: 20,
                   ),
                   SizedBox(width: 8),
-                  Text(
-                    'Mid-Term Faculty Reassignment',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.inkPrimary,
+                  Expanded(
+                    child: Text(
+                      'Assign TBA & Reassign Course Faculty',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.inkPrimary,
+                      ),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 4),
               const Text(
-                'Hands over a course, its recurring weekly slots, and future dated sessions to another active instructor without losing past history.',
+                'Assign an instructor to TBA slots or hand over an existing course and its future dated sessions without losing past history.',
                 style: TextStyle(
                   fontSize: 12,
                   color: AppTheme.inkMuted,
@@ -1001,91 +533,63 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
               const SizedBox(height: 14),
 
               DropdownButtonFormField<String>(
-                key: ValueKey('reassign_course_$_reassignCourseId'),
-                initialValue: _reassignCourseId,
+                key: ValueKey('reassign_course_$selectedCourseId'),
+                initialValue: selectedCourseId,
                 isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Course',
                   prefixIcon: Icon(Icons.book_outlined),
                 ),
-                items: courses
-                    .map(
-                      (c) => DropdownMenuItem(
-                        value: c.id,
-                        child: Text(
-                          '${c.code} · ${c.name}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    )
-                    .toList(),
+                items: courses.map((c) {
+                  final tba = _courseHasTbaSlots(c.id);
+                  return DropdownMenuItem(
+                    value: c.id,
+                    child: Text(
+                      '${c.code} · ${c.name}${tba ? ' [TBA]' : ''}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  );
+                }).toList(),
                 onChanged: (id) {
                   if (id != null) _selectCourseForReassign(id);
                 },
               ),
               const SizedBox(height: 12),
 
-              if (assignedList.length > 1)
+              if (oldOptions.isNotEmpty)
                 DropdownButtonFormField<String>(
                   key: ValueKey('reassign_old_$_reassignOldFacultyId'),
-                  initialValue: _reassignOldFacultyId,
+                  initialValue:
+                      oldOptions.any(
+                        (item) => item.value == _reassignOldFacultyId,
+                      )
+                      ? _reassignOldFacultyId
+                      : null,
                   isExpanded: true,
                   decoration: const InputDecoration(
-                    labelText: 'Current Faculty to Replace',
+                    labelText: 'Current Faculty / TBA',
                     prefixIcon: Icon(Icons.person_outline_rounded),
                   ),
-                  items: assignedList.map((cf) {
-                    final f = _service.facultyById(cf.facultyId);
-                    return DropdownMenuItem(
-                      value: cf.facultyId,
-                      child: Text(f?.displayLabel ?? cf.facultyId),
-                    );
-                  }).toList(),
+                  items: oldOptions,
                   onChanged: (id) {
                     if (id == null) return;
+                    final exclude = id == _tbaFacultyKey ? null : id;
                     final nextCands = _service.activeFaculty
-                        .where((f) => f.id != id)
+                        .where((f) => f.id != exclude)
                         .toList();
                     setState(() {
                       _reassignOldFacultyId = id;
-                      if (_reassignNewFacultyId == id) {
+                      _reassignError = null;
+                      if (_reassignNewFacultyId == exclude ||
+                          !nextCands.any(
+                            (f) => f.id == _reassignNewFacultyId,
+                          )) {
                         _reassignNewFacultyId = nextCands.isNotEmpty
                             ? nextCands.first.id
                             : null;
                       }
                     });
                   },
-                )
-              else
-                Container(
-                  padding: const EdgeInsets.all(11),
-                  decoration: BoxDecoration(
-                    color: AppTheme.surfaceTint,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppTheme.cardBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.person_outline_rounded,
-                        size: 17,
-                        color: AppTheme.secondarySlate,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          currentFaculty != null
-                              ? 'Current Faculty: ${currentFaculty.displayLabel}'
-                              : 'No faculty currently assigned to this course',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.inkPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
               const SizedBox(height: 12),
 
@@ -1111,7 +615,10 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
                       ),
                     )
                     .toList(),
-                onChanged: (v) => setState(() => _reassignNewFacultyId = v),
+                onChanged: (v) => setState(() {
+                  _reassignNewFacultyId = v;
+                  _reassignError = null;
+                }),
               ),
               const SizedBox(height: 12),
 
@@ -1126,7 +633,10 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
                     lastDate: today.add(const Duration(days: 180)),
                   );
                   if (picked != null) {
-                    setState(() => _reassignEffFrom = picked);
+                    setState(() {
+                      _reassignEffFrom = picked;
+                      _reassignError = null;
+                    });
                   }
                 },
                 icon: const Icon(Icons.calendar_today_rounded, size: 16),
@@ -1134,22 +644,61 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
                   'Effective From: ${DateTimeUtils.formatCampusDateFull(_reassignEffFrom)}',
                 ),
               ),
-              const SizedBox(height: 12),
 
+              if (isFutureHandover) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEEF2FF),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFC7D2FE)),
+                  ),
+                  child: const Text(
+                    'Future handover: outgoing faculty will remain attached to this course (non-primary) until the handover date so their current lectures remain manageable.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppTheme.inkPrimary,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 12),
               TextField(
                 controller: _reassignReasonCtrl,
                 maxLines: 2,
                 decoration: const InputDecoration(
                   labelText: 'Reason / Handover Note (optional)',
-                  hintText: 'e.g., Visiting faculty transition for Module 3',
+                  hintText: 'e.g., Visiting faculty confirmed for Module 3',
                 ),
               ),
-              const SizedBox(height: 14),
 
+              if (_reassignError != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppTheme.cancelledStyle.background,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppTheme.cancelledStyle.border),
+                  ),
+                  child: Text(
+                    _reassignError!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.cancelledStyle.foreground,
+                    ),
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 14),
               FilledButton.icon(
                 onPressed:
                     (_reassigning ||
-                        _reassignCourseId == null ||
+                        selectedCourseId == null ||
                         _reassignOldFacultyId == null ||
                         _reassignNewFacultyId == null)
                     ? null
@@ -1163,8 +712,15 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
                           color: Colors.white,
                         ),
                       )
-                    : const Icon(Icons.swap_horiz_rounded, size: 18),
-                label: const Text('Reassign Faculty'),
+                    : Icon(
+                        isTbaMode
+                            ? Icons.person_add_alt_1_rounded
+                            : Icons.swap_horiz_rounded,
+                        size: 18,
+                      ),
+                label: Text(
+                  isTbaMode ? 'Assign Faculty to TBA' : 'Reassign Faculty',
+                ),
               ),
             ],
           ),
@@ -1185,12 +741,12 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
                 u.email.toLowerCase().contains(query) ||
                 u.role.toLowerCase().contains(query) ||
                 (u.facultyCode?.toLowerCase().contains(query) ?? false) ||
+                (u.facultyType?.toLowerCase().contains(query) ?? false) ||
                 (u.cohortCode?.toLowerCase().contains(query) ?? false);
           }).toList();
     final cohorts = _service.cohorts;
 
     return [
-      // Users section
       Row(
         children: [
           Text(
@@ -1250,8 +806,15 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
         )
       else
         ...filteredUsers.map((u) {
+          final facultyMeta = [
+            if (u.facultyCode != null && u.facultyCode!.isNotEmpty)
+              'Code: ${u.facultyCode}',
+            if (u.facultyType != null && u.facultyType!.isNotEmpty)
+              u.facultyType!,
+          ].join(' · ');
+
           final scopeMeta = u.role == 'faculty'
-              ? (u.facultyCode != null ? 'Code: ${u.facultyCode}' : 'Faculty')
+              ? (facultyMeta.isNotEmpty ? facultyMeta : 'Faculty')
               : u.role == 'student'
               ? '${u.cohortCode ?? u.cohortName ?? 'No Cohort'} · ${u.labBatch}'
               : u.role == 'cr'
@@ -1327,7 +890,6 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
       const Divider(),
       const SizedBox(height: 14),
 
-      // Cohorts section
       Row(
         children: [
           Text(
@@ -1361,54 +923,79 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
       ...cohorts.map(
         (c) => Card(
           margin: const EdgeInsets.only(bottom: 8),
-          child: ListTile(
-            dense: true,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 4,
-            ),
-            title: Row(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
-                    c.name,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.inkPrimary,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        c.name,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.inkPrimary,
+                        ),
+                      ),
                     ),
+                    TextButton(
+                      onPressed: () async {
+                        final saved = await AdminCohortDialog.show(
+                          context,
+                          cohort: c,
+                        );
+                        if (saved && mounted) {
+                          await _service.loadReferenceData(force: true);
+                          await _loadUsers();
+                          setState(() {});
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Cohort updated.')),
+                          );
+                        }
+                      },
+                      child: const Text('Edit / Promote'),
+                    ),
+                  ],
+                ),
+                Text(
+                  '${c.program} · Semester ${c.semester}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppTheme.inkMuted,
                   ),
                 ),
-                InfoPill(label: c.code),
-                if (!c.isActive) ...[
-                  const SizedBox(width: 4),
-                  InfoPill(
-                    label: 'Inactive',
-                    foreground: AppTheme.cancelledStyle.foreground,
-                    background: AppTheme.cancelledStyle.background,
-                    border: AppTheme.cancelledStyle.border,
-                  ),
-                ],
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 5,
+                  children: [
+                    InfoPill(label: c.code),
+                    if (c.curriculumTag != null && c.curriculumTag!.isNotEmpty)
+                      InfoPill(label: c.curriculumTag!),
+                    if (c.isProvisional)
+                      InfoPill(
+                        label:
+                            c.timetableVersionLabel != null &&
+                                c.timetableVersionLabel!.isNotEmpty
+                            ? 'Provisional · ${c.timetableVersionLabel}'
+                            : 'Provisional',
+                        foreground: AppTheme.pendingStyle.foreground,
+                        background: AppTheme.pendingStyle.background,
+                        border: AppTheme.pendingStyle.border,
+                      ),
+                    if (!c.isActive)
+                      InfoPill(
+                        label: 'Inactive',
+                        foreground: AppTheme.cancelledStyle.foreground,
+                        background: AppTheme.cancelledStyle.background,
+                        border: AppTheme.cancelledStyle.border,
+                      ),
+                  ],
+                ),
               ],
-            ),
-            subtitle: Text(
-              '${c.program} · Semester ${c.semester}',
-              style: const TextStyle(fontSize: 11.5, color: AppTheme.inkMuted),
-            ),
-            trailing: TextButton(
-              onPressed: () async {
-                final saved = await AdminCohortDialog.show(context, cohort: c);
-                if (saved && mounted) {
-                  await _service.loadReferenceData(force: true);
-                  await _loadUsers();
-                  setState(() {});
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Cohort updated.')),
-                  );
-                }
-              },
-              child: const Text('Edit / Promote'),
             ),
           ),
         ),
@@ -1417,7 +1004,7 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
   }
 
   // ===========================================================================
-  // 4. MAINTENANCE (GENERATE SESSIONS & EXPIRE STALE POLLS)
+  // 4. MAINTENANCE (EXACT SERVER COUNTS, GENERATE SESSIONS & EXPIRE STALE POLLS)
   // ===========================================================================
   List<Widget> _buildMaintenanceSection() {
     final counts = _counts;
@@ -1448,23 +1035,23 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
             _StatTile(
               label: 'Weekly Base Slots',
               value:
-                  '${counts?['base_slots'] ?? _service.baseTimetableEntries.length}',
+                  '${counts?.baseSlots ?? _service.baseTimetableEntries.length}',
               icon: Icons.calendar_view_week_rounded,
             ),
             _StatTile(
               label: 'Upcoming Sessions',
-              value: '${counts?['upcoming_sessions'] ?? 0}',
+              value: '${counts?.upcomingSessions ?? 0}',
               icon: Icons.event_note_rounded,
             ),
             _StatTile(
-              label: 'Total Sessions',
-              value: '${counts?['total_sessions'] ?? 0}',
-              icon: Icons.storage_rounded,
+              label: 'TBA Slots / Upcoming',
+              value:
+                  '${counts?.tbaBaseSlots ?? 0} / ${counts?.tbaUpcomingSessions ?? 0}',
+              icon: Icons.person_off_outlined,
             ),
             _StatTile(
               label: 'Open / Stale Polls',
-              value:
-                  '${counts?['open_polls'] ?? 0} / ${counts?['stale_polls'] ?? 0}',
+              value: '${counts?.openPolls ?? 0} / ${counts?.stalePolls ?? 0}',
               icon: Icons.how_to_vote_outlined,
             ),
           ],
@@ -1592,7 +1179,18 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              InfoPill(label: '${_service.cohorts.length} Cohorts'),
+              InfoPill(
+                label:
+                    '${counts?.activeCohorts ?? _service.cohorts.where((c) => c.isActive).length} Active Cohorts',
+              ),
+              if ((counts?.provisionalCohorts ?? 0) > 0)
+                InfoPill(
+                  label: '${counts!.provisionalCohorts} Provisional',
+                  foreground: AppTheme.pendingStyle.foreground,
+                  background: AppTheme.pendingStyle.background,
+                  border: AppTheme.pendingStyle.border,
+                ),
+              InfoPill(label: '${counts?.totalSessions ?? 0} Total Sessions'),
               InfoPill(label: '${_service.courses.length} Courses'),
               InfoPill(label: '${_service.rooms.length} Rooms'),
               InfoPill(
@@ -1621,7 +1219,7 @@ class _StatTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(13),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1647,7 +1245,7 @@ class _StatTile extends StatelessWidget {
             Text(
               value,
               style: const TextStyle(
-                fontSize: 22,
+                fontSize: 21,
                 fontWeight: FontWeight.w800,
                 color: AppTheme.inkPrimary,
               ),

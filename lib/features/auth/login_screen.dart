@@ -18,6 +18,10 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  static final RegExp _emailRegex = RegExp(
+    r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$',
+  );
+
   final _formKey = GlobalKey<FormState>();
   final _fullNameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
@@ -334,11 +338,12 @@ class _LoginScreenState extends State<LoginScreen> {
                   prefixIcon: Icon(Icons.mail_outline_rounded),
                 ),
                 validator: (v) {
-                  if (v == null || v.trim().isEmpty) {
+                  final trimmed = v?.trim() ?? '';
+                  if (trimmed.isEmpty) {
                     return 'Enter your email address';
                   }
-                  if (!v.contains('@') || !v.contains('.')) {
-                    return 'Enter a valid email address';
+                  if (!_emailRegex.hasMatch(trimmed)) {
+                    return 'Enter a valid email address (no spaces)';
                   }
                   return null;
                 },
@@ -522,7 +527,10 @@ class _LoginScreenState extends State<LoginScreen> {
               ],
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: auth.isBusy || (isSignUp && _loadingCohorts)
+                onPressed:
+                    auth.isBusy ||
+                        (isSignUp &&
+                            (_loadingCohorts || _selectedCohortId == null))
                     ? null
                     : _submit,
                 child: auth.isBusy
