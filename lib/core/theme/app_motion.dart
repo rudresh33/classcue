@@ -24,6 +24,16 @@ class AppMotion {
   /// Default floating snackbar display duration.
   static const Duration snackDuration = Duration(seconds: 4);
 
+  /// Extended floating snackbar window for immediate UNDO actions.
+  static const Duration undoSnackDuration = Duration(seconds: 7);
+
+  /// Standard scheduling picker horizons.
+  static const Duration pollDefaultCloseOffset = Duration(hours: 6);
+  static const Duration oneDay = Duration(days: 1);
+  static const Duration threeWeeks = Duration(days: 21);
+  static const Duration thirtyDays = Duration(days: 30);
+  static const Duration rescheduleHorizon = Duration(days: 120);
+
   /// Stagger offset per item for the first [staggerMaxItems] items only.
   static const Duration staggerStep = Duration(milliseconds: 40);
   static const int staggerMaxItems = 6;

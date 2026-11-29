@@ -165,6 +165,10 @@ class AppTokens {
   static const double dayPillHeight = 64;
   static const double rDayPill = 16;
   static const double dayPillPopScale = 1.04;
+  static const double avatarLg = 48;
+  static const double avatarMd = 36;
+  static const double footerEmblemSize = 20;
+  static const double fabClearance = 84;
 
   // ---------------------------------------------------------------------------
   // Typography tokens (Fraunces + Manrope bundled in assets/fonts)
@@ -223,7 +227,7 @@ class AppTokens {
     color: ink,
   );
 
-  /// Day pill numbers & profile display name (Manrope 18/22 w700 tabular).
+  /// Day pill numbers (Manrope 18/22 w700 tabular).
   static const TextStyle dayNumber = TextStyle(
     fontFamily: fontBody,
     fontSize: 18,
@@ -231,6 +235,15 @@ class AppTokens {
     fontWeight: FontWeight.w700,
     color: ink,
     fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  /// Profile sheet display name (Manrope 18/24 w700).
+  static const TextStyle profileName = TextStyle(
+    fontFamily: fontBody,
+    fontSize: 18,
+    height: 24 / 18,
+    fontWeight: FontWeight.w700,
+    color: ink,
   );
 
   /// Card & section titles (Manrope 17/22 w700).

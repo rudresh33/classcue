@@ -1,9 +1,11 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/models.dart';
 import '../../core/services/supabase_service.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_motion.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/widgets.dart';
 import '../auth/auth_provider.dart';
@@ -44,14 +46,11 @@ class CreatePollSheet extends StatefulWidget {
     BuildContext context, {
     LectureSession? initialSession,
   }) async {
-    final result = await showModalBottomSheet<bool>(
+    final result = await showKSheet<bool>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      maxHeightFactor: 0.92,
+      scrollable: false,
+      contentPadding: EdgeInsets.zero,
       builder: (_) => CreatePollSheet(initialSession: initialSession),
     );
     return result == true;
@@ -102,7 +101,7 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
   void initState() {
     super.initState();
     final defaultCloseIst = DateTimeUtils.nowIst().add(
-      const Duration(hours: 6),
+      AppMotion.pollDefaultCloseOffset,
     );
     _closesAtIstDate = DateTime(
       defaultCloseIst.year,
@@ -113,7 +112,7 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
       hour: defaultCloseIst.hour,
       minute: (defaultCloseIst.minute ~/ 15) * 15,
     );
-    _manualDate = DateTimeUtils.todayIst().add(const Duration(days: 1));
+    _manualDate = DateTimeUtils.todayIst().add(AppMotion.oneDay);
 
     if (widget.initialSession != null) {
       _selectedSession = widget.initialSession;
@@ -131,7 +130,7 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
       final nowUtc = DateTime.now().toUtc();
       final sessions = await _service.fetchSessionsInRange(
         startDate: today,
-        endDate: today.add(const Duration(days: 21)),
+        endDate: today.add(AppMotion.threeWeeks),
       );
       final filtered = sessions.where((s) {
         // Audit C5: exclude covered sessions and already-ended today slots
@@ -156,9 +155,7 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _loadingSessions = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(DateTimeUtils.prettifyError(e))));
+      showKSnack(context, DateTimeUtils.prettifyError(e), isError: true);
     }
   }
 
@@ -167,9 +164,9 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
     final baseDate = session.sessionDate.isBefore(today)
         ? today
         : session.sessionDate;
-    var nextDay = baseDate.add(const Duration(days: 1));
+    var nextDay = baseDate.add(AppMotion.oneDay);
     if (nextDay.weekday == DateTime.sunday) {
-      nextDay = nextDay.add(const Duration(days: 1));
+      nextDay = nextDay.add(AppMotion.oneDay);
     }
 
     final baseStart = session.preCoverageStartTime ?? session.startTime;
@@ -232,6 +229,7 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
 
   void _addSmartSlot(AvailableSlot slot) {
     if (_options.length >= 4 || _isSlotAlreadyAdded(slot)) return;
+    HapticFeedback.selectionClick();
     setState(() {
       _options.add(
         _EditablePollOption(
@@ -293,17 +291,21 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
 
   void _addManualOption() {
     if (_options.length >= 4) {
-      _showSnack('Maximum 4 options allowed per poll.');
+      showKSnack(context, 'Maximum 4 options allowed per poll.', isError: true);
       return;
     }
     if (DateTimeUtils.timeOfDayToMinutes(_manualEnd) <=
         DateTimeUtils.timeOfDayToMinutes(_manualStart)) {
-      _showSnack('End time must be after start time.');
+      showKSnack(context, 'End time must be after start time.', isError: true);
       return;
     }
     final todayIst = DateTimeUtils.todayIst();
     if (_manualDate.isBefore(todayIst)) {
-      _showSnack('Proposed date cannot be in the past (IST).');
+      showKSnack(
+        context,
+        'Proposed date cannot be in the past (IST).',
+        isError: true,
+      );
       return;
     }
     final newOpt = _EditablePollOption(
@@ -315,7 +317,11 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
     )..conflict = _manualConflict;
 
     if (_options.any((o) => o.slotKey == newOpt.slotKey)) {
-      _showSnack('This exact date and time window is already in your options.');
+      showKSnack(
+        context,
+        'This exact date and time window is already in your options.',
+        isError: true,
+      );
       return;
     }
 
@@ -375,6 +381,7 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
   }
 
   void _removeOption(int index) {
+    HapticFeedback.selectionClick();
     setState(() => _options.removeAt(index));
   }
 
@@ -383,23 +390,40 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
 
   bool get _isCheckingAnyOption => _options.any((o) => o.checking);
 
+  Room? _findRoom(List<Room> rooms, String? id) {
+    for (final r in rooms) {
+      if (r.id == id) return r;
+    }
+    return null;
+  }
+
   Future<void> _submit() async {
     final session = _selectedSession;
     if (session == null) return;
 
     if (_options.length < 2) {
-      _showSnack('Add at least 2 proposed slots before publishing the poll.');
+      showKSnack(
+        context,
+        'Add at least 2 proposed slots before publishing the poll.',
+        isError: true,
+      );
       return;
     }
 
     if (_isCheckingAnyOption) {
-      _showSnack('Wait for conflict verification to finish on all options.');
+      showKSnack(
+        context,
+        'Wait for conflict verification to finish on all options.',
+        isError: true,
+      );
       return;
     }
 
     if (_hasConflictedOption) {
-      _showSnack(
+      showKSnack(
+        context,
         'Remove or fix conflicted option(s) before publishing the poll.',
+        isError: true,
       );
       return;
     }
@@ -408,12 +432,20 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
     for (int i = 0; i < _options.length; i++) {
       final opt = _options[i];
       if (opt.date.isBefore(todayIst)) {
-        _showSnack('Option ${i + 1} date cannot be in the past (IST).');
+        showKSnack(
+          context,
+          'Option ${i + 1} date cannot be in the past (IST).',
+          isError: true,
+        );
         return;
       }
       if (DateTimeUtils.timeOfDayToMinutes(opt.endTime) <=
           DateTimeUtils.timeOfDayToMinutes(opt.startTime)) {
-        _showSnack('Option ${i + 1}: end time must be after start time.');
+        showKSnack(
+          context,
+          'Option ${i + 1}: end time must be after start time.',
+          isError: true,
+        );
         return;
       }
     }
@@ -428,7 +460,11 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
       ),
     );
     if (!closesAtUtc.isAfter(DateTime.now().toUtc())) {
-      _showSnack('Poll closing time must be in the future (IST).');
+      showKSnack(
+        context,
+        'Poll closing time must be in the future (IST).',
+        isError: true,
+      );
       return;
     }
 
@@ -453,27 +489,24 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
-      _showSnack(DateTimeUtils.prettifyError(e));
+      showKSnack(context, DateTimeUtils.prettifyError(e), isError: true);
     }
-  }
-
-  void _showSnack(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Widget _buildSmartSlotPicker() {
     final standardDurations = <int>[60, 90, 120];
-    final showOriginalChip = !standardDurations.contains(
-      _originalDurationMinutes,
-    );
+    final durations = <int>[
+      ...standardDurations,
+      if (!standardDurations.contains(_originalDurationMinutes))
+        _originalDurationMinutes,
+    ];
     final atMax = _options.length >= 4;
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppTokens.s16),
       decoration: BoxDecoration(
-        color: AppTheme.surfaceTint,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.cardBorder),
+        color: AppTokens.stone,
+        borderRadius: BorderRadius.circular(AppTokens.rCard),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -482,117 +515,76 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
             children: [
               const Icon(
                 Icons.auto_awesome_rounded,
-                size: 16,
-                color: AppTheme.champagneGoldDark,
+                size: 18,
+                color: AppTokens.goldDeep,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: AppTokens.s8),
               const Expanded(
                 child: Text(
                   'Conflict-Free Suggested Slots',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.inkPrimary,
-                  ),
+                  style: AppTokens.label,
                 ),
               ),
               if (!_loadingSmartSlots)
                 IconButton(
-                  visualDensity: VisualDensity.compact,
                   tooltip: 'Refresh suggestions',
                   onPressed: _loadSmartSlots,
                   icon: const Icon(
                     Icons.refresh_rounded,
-                    size: 17,
-                    color: AppTheme.champagneGoldDark,
+                    size: 18,
+                    color: AppTokens.goldDeep,
                   ),
                 ),
             ],
           ),
           const Text(
             'Tap "+ Add" to include up to 4 verified conflict-free slots in the poll.',
-            style: TextStyle(fontSize: 11.5, color: AppTheme.inkMuted),
+            style: AppTokens.caption,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppTokens.s12),
 
-          // Duration chips
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final mins in standardDurations)
-                ChoiceChip(
-                  label: Text(
-                    DateTimeUtils.formatMinutesShort(mins),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  selected: _smartDurationMinutes == mins,
-                  onSelected: (_) {
-                    setState(() => _smartDurationMinutes = mins);
-                    _loadSmartSlots();
-                  },
-                ),
-              if (showOriginalChip)
-                ChoiceChip(
-                  label: Text(
-                    'Original (${DateTimeUtils.formatMinutesShort(_originalDurationMinutes)})',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  selected: _smartDurationMinutes == _originalDurationMinutes,
-                  onSelected: (_) {
-                    setState(
-                      () => _smartDurationMinutes = _originalDurationMinutes,
-                    );
-                    _loadSmartSlots();
-                  },
-                ),
-            ],
+          KPillGroup<int>(
+            items: durations,
+            itemLabel: (mins) =>
+                (!standardDurations.contains(mins) &&
+                    mins == _originalDurationMinutes)
+                ? 'Original (${DateTimeUtils.formatMinutesShort(mins)})'
+                : DateTimeUtils.formatMinutesShort(mins),
+            selectedValues: {_smartDurationMinutes},
+            onToggle: (mins) {
+              setState(() => _smartDurationMinutes = mins);
+              _loadSmartSlots();
+            },
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppTokens.s6),
 
-          // Filter chips
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: AppTokens.s8,
+            runSpacing: AppTokens.s4,
             children: [
-              FilterChip(
-                label: const Text(
-                  'Include Sat',
-                  style: TextStyle(fontSize: 11.5),
-                ),
+              KPill(
+                label: 'Include Sat',
                 selected: _includeSaturday,
-                onSelected: (v) {
-                  setState(() => _includeSaturday = v);
+                showCheck: true,
+                onTap: () {
+                  setState(() => _includeSaturday = !_includeSaturday);
                   _loadSmartSlots();
                 },
               ),
-              FilterChip(
-                label: const Text(
-                  'Allow Lunch',
-                  style: TextStyle(fontSize: 11.5),
-                ),
+              KPill(
+                label: 'Allow Lunch',
                 selected: _allowLunch,
-                onSelected: (v) {
-                  setState(() => _allowLunch = v);
+                showCheck: true,
+                onTap: () {
+                  setState(() => _allowLunch = !_allowLunch);
                   _loadSmartSlots();
                 },
               ),
-              ActionChip(
-                avatar: Icon(
-                  _daysAhead >= 14
-                      ? Icons.check_rounded
-                      : Icons.date_range_rounded,
-                  size: 15,
-                  color: AppTheme.champagneGoldDark,
-                ),
-                label: Text(
-                  _daysAhead >= 14 ? 'Showing 14 days' : 'Search 14 days',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                onPressed: () {
+              KPill(
+                label: _daysAhead >= 14 ? '14 days' : 'Search 14 days',
+                selected: _daysAhead >= 14,
+                icon: Icons.date_range_rounded,
+                onTap: () {
                   setState(() {
                     if (_daysAhead < 14) {
                       _daysAhead = 14;
@@ -607,52 +599,39 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppTokens.s12),
 
           if (_loadingSmartSlots)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+            const KSkeletonScope(
+              child: Column(
                 children: [
-                  SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  SizedBox(width: 10),
-                  Text(
-                    'Finding conflict-free slots...',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: AppTheme.inkSecondary,
-                    ),
-                  ),
+                  KSkeletonRow(),
+                  SizedBox(height: AppTokens.s8),
+                  KSkeletonRow(),
                 ],
               ),
             )
           else if (_smartSlotsError != null)
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.all(AppTokens.s12),
               decoration: BoxDecoration(
-                color: AppTheme.cancelledStyle.background,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.cancelledStyle.border),
+                color: AppTokens.dangerWash,
+                borderRadius: BorderRadius.circular(AppTokens.rInput),
               ),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
                       _smartSlotsError!,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppTheme.cancelledStyle.foreground,
+                      style: AppTokens.caption.copyWith(
+                        color: AppTokens.danger,
                       ),
                     ),
                   ),
-                  TextButton(
+                  KButton.text(
+                    label: 'Retry',
+                    foregroundColor: AppTokens.danger,
                     onPressed: _loadSmartSlots,
-                    child: const Text('Retry'),
                   ),
                 ],
               ),
@@ -660,30 +639,31 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
           else if (_smartSlots.isEmpty)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(AppTokens.s12),
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.cardBorder),
+                color: AppTokens.surface,
+                borderRadius: BorderRadius.circular(AppTokens.rInput),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'No conflict-free ${DateTimeUtils.formatMinutesShort(_smartDurationMinutes)} slots found in the next $_daysAhead days.',
-                    style: const TextStyle(
-                      fontSize: 12.5,
+                    style: AppTokens.meta.copyWith(
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.inkPrimary,
+                      color: AppTokens.ink,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: AppTokens.s8),
                   Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
+                    spacing: AppTokens.s8,
+                    runSpacing: AppTokens.s8,
                     children: [
                       if (_daysAhead < 14)
-                        FilledButton.tonalIcon(
+                        KButton.secondary(
+                          label: 'Search next 14 days',
+                          expand: false,
+                          height: AppTokens.touchMin,
                           onPressed: () {
                             setState(() {
                               _daysAhead = 14;
@@ -691,17 +671,16 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                             });
                             _loadSmartSlots();
                           },
-                          icon: const Icon(Icons.date_range_rounded, size: 16),
-                          label: const Text('Search next 14 days'),
                         ),
                       if (!_includeSaturday)
-                        OutlinedButton.icon(
+                        KButton.secondary(
+                          label: 'Include Saturday',
+                          expand: false,
+                          height: AppTokens.touchMin,
                           onPressed: () {
                             setState(() => _includeSaturday = true);
                             _loadSmartSlots();
                           },
-                          icon: const Icon(Icons.weekend_outlined, size: 16),
-                          label: const Text('Include Saturday'),
                         ),
                     ],
                   ),
@@ -710,45 +689,20 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
             )
           else
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 250),
-              child: ListView.builder(
+              constraints: const BoxConstraints(maxHeight: 260),
+              child: ListView.separated(
                 shrinkWrap: true,
                 itemCount: _smartSlots.length,
+                separatorBuilder: (_, _) =>
+                    const SizedBox(height: AppTokens.s8),
                 itemBuilder: (_, idx) {
                   final slot = _smartSlots[idx];
                   final added = _isSlotAlreadyAdded(slot);
-                  return SmartSlotCard(
+                  return _PollSuggestionTile(
                     slot: slot,
-                    isSelected: added,
-                    onTap: (!added && !atMax)
-                        ? () => _addSmartSlot(slot)
-                        : null,
-                    trailing: added
-                        ? InfoPill(
-                            label: 'Added',
-                            icon: Icons.check_rounded,
-                            foreground: AppTheme.scheduledStyle.foreground,
-                            background: AppTheme.scheduledStyle.background,
-                            border: AppTheme.scheduledStyle.border,
-                          )
-                        : FilledButton.tonal(
-                            style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            onPressed: atMax ? null : () => _addSmartSlot(slot),
-                            child: const Text(
-                              '+ Add',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
+                    added: added,
+                    disabled: !added && atMax,
+                    onAdd: () => _addSmartSlot(slot),
                   );
                 },
               ),
@@ -760,242 +714,223 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
 
   Widget _buildManualCustomBuilder(List<Room> rooms) {
     final today = DateTimeUtils.todayIst();
-    return Card(
+    final manualRoomObj = _findRoom(rooms, _manualRoomId);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppTokens.surface,
+        borderRadius: BorderRadius.circular(AppTokens.rCard),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(14),
             onTap: () {
+              HapticFeedback.selectionClick();
               setState(() => _showManualBuilder = !_showManualBuilder);
               if (_showManualBuilder) {
                 _checkManualSlotConflict();
               }
             },
+            splashColor: AppTokens.splashGold,
+            highlightColor: Colors.transparent,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              padding: const EdgeInsets.all(AppTokens.s16),
               child: Row(
                 children: [
                   const Icon(
                     Icons.tune_rounded,
                     size: 18,
-                    color: AppTheme.inkSecondary,
+                    color: AppTokens.goldDeep,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: AppTokens.s12),
                   const Expanded(
                     child: Text(
                       'Add custom slot manually',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.inkPrimary,
-                      ),
+                      style: AppTokens.label,
                     ),
                   ),
-                  Icon(
-                    _showManualBuilder
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    color: AppTheme.inkMuted,
+                  AnimatedRotation(
+                    turns: _showManualBuilder ? 0.5 : 0,
+                    duration: AppMotion.duration(context, AppMotion.fast),
+                    curve: AppMotion.fastCurve,
+                    child: const Icon(
+                      Icons.expand_more_rounded,
+                      color: AppTokens.inkSoft,
+                    ),
                   ),
                 ],
               ),
             ),
           ),
-          if (_showManualBuilder) ...[
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: _manualDate.isBefore(today)
-                            ? today
-                            : _manualDate,
-                        firstDate: today,
-                        lastDate: today.add(const Duration(days: 120)),
-                      );
-                      if (picked != null) {
-                        setState(() => _manualDate = picked);
-                        _checkManualSlotConflict();
-                      }
-                    },
-                    icon: const Icon(Icons.calendar_today_rounded, size: 15),
-                    label: Text(DateTimeUtils.formatCampusDate(_manualDate)),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 11,
-                            ),
+          AnimatedSize(
+            duration: AppMotion.duration(context, AppMotion.base),
+            curve: AppMotion.baseCurve,
+            alignment: Alignment.topCenter,
+            child: _showManualBuilder
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppTokens.s16,
+                      0,
+                      AppTokens.s16,
+                      AppTokens.s16,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Divider(height: 1),
+                        const SizedBox(height: AppTokens.s12),
+                        _PickerTriggerField(
+                          label: 'Date',
+                          icon: Icons.calendar_today_rounded,
+                          valueText: DateTimeUtils.formatCampusDate(
+                            _manualDate,
                           ),
-                          onPressed: () async {
-                            final picked = await showTimePicker(
+                          onTap: () async {
+                            final picked = await showDatePicker(
                               context: context,
-                              initialTime: _manualStart,
+                              initialDate: _manualDate.isBefore(today)
+                                  ? today
+                                  : _manualDate,
+                              firstDate: today,
+                              lastDate: today.add(AppMotion.rescheduleHorizon),
                             );
                             if (picked != null) {
-                              setState(() => _manualStart = picked);
+                              setState(() => _manualDate = picked);
                               _checkManualSlotConflict();
                             }
                           },
-                          child: Text(
-                            'Start ${DateTimeUtils.formatTimeOfDay(_manualStart)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12.5),
-                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 11,
+                        const SizedBox(height: AppTokens.s12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _PickerTriggerField(
+                                label: 'Start',
+                                icon: Icons.schedule_rounded,
+                                valueText: DateTimeUtils.formatTimeOfDay(
+                                  _manualStart,
+                                ),
+                                onTap: () async {
+                                  final picked = await showTimePicker(
+                                    context: context,
+                                    initialTime: _manualStart,
+                                  );
+                                  if (picked != null) {
+                                    setState(() => _manualStart = picked);
+                                    _checkManualSlotConflict();
+                                  }
+                                },
+                              ),
                             ),
-                          ),
-                          onPressed: () async {
-                            final picked = await showTimePicker(
-                              context: context,
-                              initialTime: _manualEnd,
-                            );
-                            if (picked != null) {
-                              setState(() => _manualEnd = picked);
-                              _checkManualSlotConflict();
-                            }
+                            const SizedBox(width: AppTokens.s12),
+                            Expanded(
+                              child: _PickerTriggerField(
+                                label: 'End',
+                                icon: Icons.schedule_rounded,
+                                valueText: DateTimeUtils.formatTimeOfDay(
+                                  _manualEnd,
+                                ),
+                                onTap: () async {
+                                  final picked = await showTimePicker(
+                                    context: context,
+                                    initialTime: _manualEnd,
+                                  );
+                                  if (picked != null) {
+                                    setState(() => _manualEnd = picked);
+                                    _checkManualSlotConflict();
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppTokens.s12),
+                        KSelectField<Room>(
+                          label: 'Proposed Room',
+                          sheetTitle: 'Select Proposed Room',
+                          items: rooms,
+                          value: manualRoomObj,
+                          itemLabel: (r) => r.displayLabel,
+                          itemSubtitle: (r) =>
+                              '${r.building} · Cap ${r.capacity}',
+                          onChanged: (room) {
+                            setState(() => _manualRoomId = room?.id);
+                            _checkManualSlotConflict();
                           },
-                          child: Text(
-                            'End ${DateTimeUtils.formatTimeOfDay(_manualEnd)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12.5),
-                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String?>(
-                    key: ValueKey('manual_room_$_manualRoomId'),
-                    initialValue: _manualRoomId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Proposed Room',
-                      isDense: true,
-                    ),
-                    items: rooms
-                        .map(
-                          (r) => DropdownMenuItem<String?>(
-                            value: r.id,
-                            child: Text(r.displayLabel),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (val) {
-                      setState(() => _manualRoomId = val);
-                      _checkManualSlotConflict();
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  if (_checkingManual)
-                    const Row(
-                      children: [
-                        SizedBox(
-                          width: 13,
-                          height: 13,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                        SizedBox(width: 8),
-                        Text(
-                          'Checking conflicts...',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: AppTheme.inkMuted,
-                          ),
-                        ),
-                      ],
-                    )
-                  else if (_manualError != null)
-                    Text(
-                      _manualError!,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppTheme.cancelledStyle.foreground,
-                      ),
-                    )
-                  else if (_manualConflict != null) ...[
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        InfoPill(
-                          label: _manualConflict!.hasConflict
-                              ? 'Conflict Detected'
-                              : 'Slot Clear',
-                          icon: _manualConflict!.hasConflict
-                              ? Icons.warning_amber_rounded
-                              : Icons.check_circle_outline_rounded,
-                          foreground: _manualConflict!.hasConflict
-                              ? AppTheme.cancelledStyle.foreground
-                              : AppTheme.scheduledStyle.foreground,
-                          background: _manualConflict!.hasConflict
-                              ? AppTheme.cancelledStyle.background
-                              : AppTheme.scheduledStyle.background,
-                          border: _manualConflict!.hasConflict
-                              ? AppTheme.cancelledStyle.border
-                              : AppTheme.scheduledStyle.border,
-                        ),
-                        if (_manualConflict!.cohortConflict)
-                          const InfoPill(label: 'Cohort busy'),
-                        if (_manualConflict!.facultyConflict)
-                          const InfoPill(label: 'Faculty busy'),
-                        if (_manualConflict!.roomConflict)
-                          const InfoPill(label: 'Room busy'),
-                      ],
-                    ),
-                    if (_manualConflict!.roomConflict &&
-                        _manualConflict!.suggestedRooms.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: _manualConflict!.suggestedRooms.take(4).map((
-                          r,
-                        ) {
-                          return ActionChip(
-                            label: Text(
-                              'Use ${r.roomNumber}',
-                              style: const TextStyle(fontSize: 11.5),
+                        const SizedBox(height: AppTokens.s12),
+                        if (_checkingManual)
+                          const KSkeleton(height: 28, width: 160)
+                        else if (_manualError != null)
+                          Text(
+                            _manualError!,
+                            style: AppTokens.caption.copyWith(
+                              color: AppTokens.danger,
                             ),
-                            onPressed: () {
-                              setState(() => _manualRoomId = r.id);
-                              _checkManualSlotConflict();
-                            },
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                  ],
-                  const SizedBox(height: 10),
-                  FilledButton.tonalIcon(
-                    onPressed: _options.length >= 4 ? null : _addManualOption,
-                    icon: const Icon(Icons.add_rounded, size: 17),
-                    label: const Text('Add Custom Slot to Poll'),
-                  ),
-                ],
-              ),
-            ),
-          ],
+                          )
+                        else if (_manualConflict != null) ...[
+                          Wrap(
+                            spacing: AppTokens.s6,
+                            runSpacing: AppTokens.s6,
+                            children: [
+                              KStatusPill(
+                                label: _manualConflict!.hasConflict
+                                    ? 'Conflict Detected'
+                                    : 'Slot Clear',
+                                icon: _manualConflict!.hasConflict
+                                    ? Icons.warning_amber_rounded
+                                    : Icons.check_circle_outline_rounded,
+                                tone: _manualConflict!.hasConflict
+                                    ? KStatusTone.danger
+                                    : KStatusTone.success,
+                              ),
+                              if (_manualConflict!.cohortConflict)
+                                const KStatusPill(
+                                  label: 'Cohort busy',
+                                  tone: KStatusTone.danger,
+                                ),
+                              if (_manualConflict!.facultyConflict)
+                                const KStatusPill(
+                                  label: 'Faculty busy',
+                                  tone: KStatusTone.danger,
+                                ),
+                              if (_manualConflict!.roomConflict)
+                                const KStatusPill(
+                                  label: 'Room busy',
+                                  tone: KStatusTone.danger,
+                                ),
+                            ],
+                          ),
+                          if (_manualConflict!.roomConflict &&
+                              _manualConflict!.suggestedRooms.isNotEmpty) ...[
+                            const SizedBox(height: AppTokens.s8),
+                            KPillGroup<SuggestedRoom>(
+                              items: _manualConflict!.suggestedRooms
+                                  .take(4)
+                                  .toList(),
+                              itemLabel: (r) => 'Use ${r.roomNumber}',
+                              selectedValues: const {},
+                              onToggle: (r) {
+                                setState(() => _manualRoomId = r.id);
+                                _checkManualSlotConflict();
+                              },
+                            ),
+                          ],
+                        ],
+                        const SizedBox(height: AppTokens.s12),
+                        KButton.secondary(
+                          icon: Icons.add_rounded,
+                          label: 'Add Custom Slot to Poll',
+                          onPressed: _options.length >= 4
+                              ? null
+                              : _addManualOption,
+                        ),
+                      ],
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
         ],
       ),
     );
@@ -1004,57 +939,85 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
   @override
   Widget build(BuildContext context) {
     final rooms = _service.rooms;
+    final publishDisabled =
+        _loadingSessions ||
+        _eligibleSessions.isEmpty ||
+        _submitting ||
+        _options.length < 2 ||
+        _hasConflictedOption ||
+        _isCheckingAnyOption;
 
-    return SafeArea(
-      top: false,
-      bottom: false,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          12,
-          20,
-          AppTheme.sheetBottomPadding(context, extra: 20),
-        ),
-        child: DraggableScrollableSheet(
-          initialChildSize: 0.88,
-          minChildSize: 0.55,
-          maxChildSize: 0.96,
-          expand: false,
-          builder: (context, scrollCtrl) {
-            return ListView(
-              controller: scrollCtrl,
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              children: [
-                Center(
-                  child: Container(
-                    width: 38,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppTheme.cardBorder,
-                      borderRadius: BorderRadius.circular(999),
+    final publishLabel = _options.length < 2
+        ? 'Select at Least 2 Slots to Publish'
+        : _isCheckingAnyOption
+        ? 'Verifying Slot Conflicts…'
+        : _hasConflictedOption
+        ? 'Resolve Option Conflict First'
+        : 'Publish Reschedule Poll (${_options.length} Options)';
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Header
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppTokens.screenPadding,
+            AppTokens.s8,
+            AppTokens.s12,
+            AppTokens.s8,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Create Reschedule Poll', style: AppTokens.emptyTitle),
+                    SizedBox(height: AppTokens.s4),
+                    Text(
+                      'Pick 2–4 conflict-free replacement slots. Students vote anonymously; assigned faculty confirms the winning slot.',
+                      style: AppTokens.meta,
                     ),
-                  ),
+                  ],
                 ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Create Reschedule Poll',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.inkPrimary,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                const Text(
-                  'Pick 2–4 conflict-free replacement slots. Students vote anonymously; assigned faculty confirms the winning slot.',
-                  style: TextStyle(fontSize: 12.5, color: AppTheme.inkMuted),
-                ),
-                const SizedBox(height: 14),
+              ),
+              IconButton(
+                tooltip: 'Close',
+                onPressed: () => Navigator.of(context).pop(false),
+                icon: const Icon(Icons.close_rounded, color: AppTokens.inkSoft),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
 
+        // Scrollable form body
+        Flexible(
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(
+              AppTokens.screenPadding,
+              AppTokens.s16,
+              AppTokens.screenPadding,
+              AppTokens.s20,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 if (_loadingSessions)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator()),
+                  const KSkeletonScope(
+                    child: Column(
+                      children: [
+                        KSkeleton(
+                          height: AppTokens.inputHeight,
+                          radius: AppTokens.rInput,
+                        ),
+                        SizedBox(height: AppTokens.s12),
+                        KSkeletonCard(),
+                      ],
+                    ),
                   )
                 else if (_eligibleSessions.isEmpty)
                   const EmptyStateView(
@@ -1063,56 +1026,39 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                     subtitle: 'There are no upcoming lecture sessions in the next 3 weeks eligible for a reschedule poll.',
                   )
                 else ...[
-                  // Target session dropdown
-                  DropdownButtonFormField<String>(
-                    initialValue: _selectedSession?.id,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Target Lecture Session',
-                      prefixIcon: Icon(Icons.class_outlined),
+                  KSelectField<LectureSession>(
+                    label: 'Target Lecture Session',
+                    sheetTitle: 'Select Target Lecture',
+                    enabled: widget.initialSession == null,
+                    items: _eligibleSessions,
+                    value: _selectedSession,
+                    prefixIcon: const Icon(
+                      Icons.class_outlined,
+                      size: 20,
+                      color: AppTokens.inkSoft,
                     ),
-                    items: _eligibleSessions.map((s) {
+                    itemLabel: (s) {
                       final course = _service.courseById(s.courseId);
-                      return DropdownMenuItem(
-                        value: s.id,
-                        child: Text(
-                          '${course?.code ?? ''} · ${DateTimeUtils.formatSlotSummary(s.sessionDate, s.startTime, s.endTime)}${s.batch != 'ALL' ? ' (${s.batch})' : ''}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: widget.initialSession != null
-                        ? null
-                        : (id) {
-                            if (id == null) return;
-                            final s = _eligibleSessions.firstWhere(
-                              (e) => e.id == id,
-                            );
-                            _onSessionSelected(s);
-                          },
+                      return '${course?.code ?? ''} · ${DateTimeUtils.formatSlotSummary(s.sessionDate, s.startTime, s.endTime)}${s.batch != 'ALL' ? ' (${s.batch})' : ''}';
+                    },
+                    itemSubtitle: (s) => _service.courseById(s.courseId)?.name,
+                    onChanged: (s) {
+                      if (s != null) _onSessionSelected(s);
+                    },
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: AppTokens.s16),
 
-                  // Voting deadline (IST)
-                  const Text(
-                    'Voting Closes (IST)',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
+                  const Text('Voting Closes (IST)', style: AppTokens.label),
+                  const SizedBox(height: AppTokens.s8),
                   Row(
                     children: [
                       Expanded(
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 11,
-                            ),
+                        child: _PickerTriggerField(
+                          icon: Icons.calendar_today_rounded,
+                          valueText: DateTimeUtils.formatCampusDate(
+                            _closesAtIstDate,
                           ),
-                          onPressed: () async {
+                          onTap: () async {
                             final today = DateTimeUtils.todayIst();
                             final picked = await showDatePicker(
                               context: context,
@@ -1120,34 +1066,21 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                                   ? today
                                   : _closesAtIstDate,
                               firstDate: today,
-                              lastDate: today.add(const Duration(days: 30)),
+                              lastDate: today.add(AppMotion.thirtyDays),
                             );
                             if (picked != null) {
                               setState(() => _closesAtIstDate = picked);
                             }
                           },
-                          icon: const Icon(
-                            Icons.calendar_today_rounded,
-                            size: 15,
-                          ),
-                          label: Text(
-                            DateTimeUtils.formatCampusDate(_closesAtIstDate),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12.5),
-                          ),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: AppTokens.s12),
                       Expanded(
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 11,
-                            ),
-                          ),
-                          onPressed: () async {
+                        child: _PickerTriggerField(
+                          icon: Icons.schedule_rounded,
+                          valueText:
+                              '${DateTimeUtils.formatTimeOfDay(_closesAtIstTime)} IST',
+                          onTap: () async {
                             final picked = await showTimePicker(
                               context: context,
                               initialTime: _closesAtIstTime,
@@ -1156,24 +1089,15 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                               setState(() => _closesAtIstTime = picked);
                             }
                           },
-                          icon: const Icon(Icons.timer_outlined, size: 15),
-                          label: Text(
-                            '${DateTimeUtils.formatTimeOfDay(_closesAtIstTime)} IST',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12.5),
-                          ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: AppTokens.s16),
 
-                  // Smart Free-Slot Picker
                   _buildSmartSlotPicker(),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: AppTokens.s20),
 
-                  // Selected poll options list
                   Row(
                     children: [
                       Expanded(
@@ -1181,255 +1105,387 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                           'Selected Poll Options (${_options.length}/4)',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: AppTokens.tabular(AppTokens.label),
                         ),
                       ),
                       if (_options.length < 2) ...[
-                        const SizedBox(width: 8),
-                        const Text(
-                          'Add at least 2',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.inkMuted,
-                          ),
-                        ),
+                        const SizedBox(width: AppTokens.s8),
+                        const Text('Add at least 2', style: AppTokens.caption),
                       ],
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: AppTokens.s8),
 
                   if (_options.isEmpty)
                     Container(
-                      padding: const EdgeInsets.all(14),
+                      padding: const EdgeInsets.all(AppTokens.s16),
                       decoration: BoxDecoration(
-                        color: AppTheme.surfaceTint,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppTheme.cardBorder),
+                        color: AppTokens.stone,
+                        borderRadius: BorderRadius.circular(AppTokens.rInput),
                       ),
                       child: const Text(
                         'Tap "+ Add" on 2–4 conflict-free suggestions above, or expand "Add custom slot manually" below.',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppTheme.inkMuted,
-                        ),
+                        style: AppTokens.meta,
                       ),
                     )
                   else
                     for (int i = 0; i < _options.length; i++)
-                      _buildSelectedOptionCard(i, rooms),
+                      _buildSelectedOptionTile(i, rooms),
 
-                  const SizedBox(height: 10),
+                  const SizedBox(height: AppTokens.s12),
                   _buildManualCustomBuilder(rooms),
 
-                  const SizedBox(height: 16),
                   if (_hasConflictedOption) ...[
+                    const SizedBox(height: AppTokens.s16),
                     Container(
-                      padding: const EdgeInsets.all(10),
+                      padding: const EdgeInsets.all(AppTokens.s12),
                       decoration: BoxDecoration(
-                        color: AppTheme.cancelledStyle.background,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: AppTheme.cancelledStyle.border,
-                        ),
+                        color: AppTokens.dangerWash,
+                        borderRadius: BorderRadius.circular(AppTokens.rInput),
                       ),
                       child: Row(
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.warning_amber_rounded,
-                            size: 17,
-                            color: AppTheme.cancelledStyle.foreground,
+                            size: 18,
+                            color: AppTokens.danger,
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: AppTokens.s8),
                           Expanded(
                             child: Text(
                               'One or more selected options have a slot conflict. Change the room or remove the conflicted option to publish.',
-                              style: TextStyle(
-                                fontSize: 12,
+                              style: AppTokens.caption.copyWith(
                                 fontWeight: FontWeight.w600,
-                                color: AppTheme.cancelledStyle.foreground,
+                                color: AppTokens.danger,
                               ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 10),
                   ],
-                  FilledButton.icon(
-                    onPressed:
-                        (_submitting ||
-                            _options.length < 2 ||
-                            _hasConflictedOption ||
-                            _isCheckingAnyOption)
-                        ? null
-                        : _submit,
-                    icon: _submitting
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.how_to_vote_rounded, size: 18),
-                    label: Text(
-                      _options.length < 2
-                          ? 'Select at Least 2 Slots to Publish'
-                          : _isCheckingAnyOption
-                          ? 'Verifying Slot Conflicts...'
-                          : _hasConflictedOption
-                          ? 'Resolve Option Conflict First'
-                          : 'Publish Reschedule Poll (${_options.length} Options)',
-                    ),
-                  ),
                 ],
               ],
-            );
-          },
+            ),
+          ),
+        ),
+
+        // Sticky bottom action bar
+        Container(
+          decoration: const BoxDecoration(
+            color: AppTokens.tint,
+            border: Border(
+              top: BorderSide(
+                color: AppTokens.hairline,
+                width: AppTokens.hairlineWidth,
+              ),
+            ),
+          ),
+          padding: const EdgeInsets.fromLTRB(
+            AppTokens.screenPadding,
+            AppTokens.s12,
+            AppTokens.screenPadding,
+            AppTokens.s16,
+          ),
+          child: KButton.primary(
+            icon: Icons.how_to_vote_rounded,
+            label: publishLabel,
+            loading: _submitting,
+            onPressed: publishDisabled ? null : _submit,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSelectedOptionTile(int index, List<Room> rooms) {
+    final opt = _options[index];
+    final room = _findRoom(rooms, opt.roomId);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppTokens.s8),
+      padding: const EdgeInsets.all(AppTokens.s12),
+      decoration: BoxDecoration(
+        color: AppTokens.surface,
+        borderRadius: BorderRadius.circular(AppTokens.rInput),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text('OPTION ${index + 1}', style: AppTokens.eyebrowGold),
+              const SizedBox(width: AppTokens.s8),
+              if (opt.verifiedBySmartFinder && opt.conflict == null)
+                const KStatusPill(
+                  label: 'Conflict-Free',
+                  icon: Icons.verified_outlined,
+                  tone: KStatusTone.success,
+                )
+              else if (opt.conflict != null)
+                KStatusPill(
+                  label: opt.conflict!.hasConflict ? 'Conflict' : 'Slot Clear',
+                  icon: opt.conflict!.hasConflict
+                      ? Icons.warning_amber_rounded
+                      : Icons.check_circle_outline_rounded,
+                  tone: opt.conflict!.hasConflict
+                      ? KStatusTone.danger
+                      : KStatusTone.success,
+                ),
+              const Spacer(),
+              IconButton(
+                tooltip: 'Remove option',
+                onPressed: () => _removeOption(index),
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  size: 20,
+                  color: AppTokens.inkSoft,
+                ),
+              ),
+            ],
+          ),
+          Text(
+            '${DateTimeUtils.formatSlotSummary(opt.date, DateTimeUtils.toSqlTime(opt.startTime), DateTimeUtils.toSqlTime(opt.endTime))} · ${room?.displayLabel ?? 'Room TBD'}',
+            style: AppTokens.tabular(AppTokens.label),
+          ),
+          if (opt.sourceLabel != null &&
+              opt.sourceLabel!.trim().isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(opt.sourceLabel!, style: AppTokens.caption),
+          ],
+          if (opt.checking)
+            const Padding(
+              padding: EdgeInsets.only(top: AppTokens.s8),
+              child: KSkeleton(height: 16, width: 120),
+            )
+          else if (opt.error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppTokens.s4),
+              child: Text(
+                opt.error!,
+                style: AppTokens.caption.copyWith(color: AppTokens.danger),
+              ),
+            ),
+          const SizedBox(height: AppTokens.s8),
+          KSelectField<Room>(
+            sheetTitle: 'Select Room for Option ${index + 1}',
+            hintText: 'Choose room',
+            items: rooms,
+            value: room,
+            itemLabel: (r) => r.displayLabel,
+            itemSubtitle: (r) => '${r.building} · Cap ${r.capacity}',
+            onChanged: (val) {
+              setState(() {
+                opt.roomId = val?.id;
+                opt.verifiedBySmartFinder = false;
+              });
+              _checkOptionConflict(index);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PollSuggestionTile extends StatelessWidget {
+  const _PollSuggestionTile({
+    required this.slot,
+    required this.added,
+    required this.disabled,
+    required this.onAdd,
+  });
+
+  final AvailableSlot slot;
+  final bool added;
+  final bool disabled;
+  final VoidCallback onAdd;
+
+  KStatusPill _sourcePill() {
+    switch (slot.slotSource) {
+      case 'freed_by_cancellation':
+        return const KStatusPill(
+          label: 'Freed Slot',
+          icon: Icons.bolt_rounded,
+          tone: KStatusTone.success,
+        );
+      case 'saturday_makeup':
+        return const KStatusPill(
+          label: 'Sat Make-up',
+          icon: Icons.weekend_outlined,
+          tone: KStatusTone.warn,
+        );
+      default:
+        return const KStatusPill(
+          label: 'Open Gap',
+          icon: Icons.schedule_rounded,
+          tone: KStatusTone.info,
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: added ? AppTokens.goldWash : AppTokens.surface,
+      borderRadius: BorderRadius.circular(AppTokens.rInput),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: (!added && !disabled) ? onAdd : null,
+        splashColor: AppTokens.splashGold,
+        highlightColor: Colors.transparent,
+        child: Padding(
+          padding: const EdgeInsets.all(AppTokens.s12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: AppTokens.s6,
+                      runSpacing: AppTokens.s4,
+                      children: [
+                        _sourcePill(),
+                        KStatusPill(
+                          label: slot.recommendedRoomDisplay,
+                          icon: slot.recommendedRoomIsLab
+                              ? Icons.computer_rounded
+                              : Icons.meeting_room_outlined,
+                          tone: KStatusTone.neutral,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppTokens.s6),
+                    Text(
+                      DateTimeUtils.formatSlotSummary(
+                        slot.slotDate,
+                        slot.startTime,
+                        slot.endTime,
+                      ),
+                      style: AppTokens.tabular(AppTokens.label),
+                    ),
+                    if (slot.slotLabel.trim().isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        slot.slotLabel,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTokens.caption,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppTokens.s8),
+              AnimatedSwitcher(
+                duration: AppMotion.duration(context, AppMotion.fast),
+                switchInCurve: AppMotion.fastCurve,
+                switchOutCurve: AppMotion.exitCurve,
+                child: added
+                    ? Container(
+                        key: const ValueKey('added_check'),
+                        width: AppTokens.s32 + 4,
+                        height: AppTokens.s32 + 4,
+                        decoration: const BoxDecoration(
+                          color: AppTokens.ink,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.check_rounded,
+                          size: 18,
+                          color: AppTokens.gold,
+                        ),
+                      )
+                    : Container(
+                        key: const ValueKey('add_pill'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppTokens.s12,
+                          vertical: AppTokens.s8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: disabled ? AppTokens.stone : AppTokens.ink,
+                          borderRadius: BorderRadius.circular(
+                            AppTokens.rStadium,
+                          ),
+                        ),
+                        child: Text(
+                          '+ Add',
+                          style: AppTokens.statusPill.copyWith(
+                            color: disabled
+                                ? AppTokens.inkSoft
+                                : AppTokens.canvas,
+                          ),
+                        ),
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
 
-  Widget _buildSelectedOptionCard(int index, List<Room> rooms) {
-    final opt = _options[index];
-    final room = _service.roomById(opt.roomId);
+class _PickerTriggerField extends StatelessWidget {
+  const _PickerTriggerField({
+    this.label,
+    required this.icon,
+    required this.valueText,
+    required this.onTap,
+  });
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(11),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text(
-                  'Option ${index + 1}',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.champagneGoldDark,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                if (opt.verifiedBySmartFinder && opt.conflict == null)
-                  InfoPill(
-                    label: 'Conflict-Free',
-                    icon: Icons.verified_outlined,
-                    foreground: AppTheme.scheduledStyle.foreground,
-                    background: AppTheme.scheduledStyle.background,
-                    border: AppTheme.scheduledStyle.border,
-                  )
-                else if (opt.conflict != null)
-                  InfoPill(
-                    label: opt.conflict!.hasConflict
-                        ? 'Conflict'
-                        : 'Slot Clear',
-                    icon: opt.conflict!.hasConflict
-                        ? Icons.warning_amber_rounded
-                        : Icons.check_circle_outline_rounded,
-                    foreground: opt.conflict!.hasConflict
-                        ? AppTheme.cancelledStyle.foreground
-                        : AppTheme.scheduledStyle.foreground,
-                    background: opt.conflict!.hasConflict
-                        ? AppTheme.cancelledStyle.background
-                        : AppTheme.scheduledStyle.background,
-                    border: opt.conflict!.hasConflict
-                        ? AppTheme.cancelledStyle.border
-                        : AppTheme.scheduledStyle.border,
-                  ),
-                const Spacer(),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'Remove option',
-                  onPressed: () => _removeOption(index),
-                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${DateTimeUtils.formatSlotSummary(opt.date, DateTimeUtils.toSqlTime(opt.startTime), DateTimeUtils.toSqlTime(opt.endTime))} · ${room?.displayLabel ?? 'Room TBD'}',
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.inkPrimary,
+  final String? label;
+  final IconData icon;
+  final String valueText;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (label != null) ...[
+          Text(label!, style: AppTokens.label),
+          const SizedBox(height: AppTokens.s6),
+        ],
+        Material(
+          color: AppTokens.stone,
+          borderRadius: BorderRadius.circular(AppTokens.rInput),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            splashColor: AppTokens.splashGold,
+            highlightColor: Colors.transparent,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: AppTokens.inputHeight,
               ),
-            ),
-            if (opt.sourceLabel != null &&
-                opt.sourceLabel!.trim().isNotEmpty) ...[
-              const SizedBox(height: 2),
-              Text(
-                opt.sourceLabel!,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  color: AppTheme.inkMuted,
-                ),
-              ),
-            ],
-            if (opt.checking)
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppTokens.s12),
                 child: Row(
                   children: [
-                    SizedBox(
-                      width: 12,
-                      height: 12,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    SizedBox(width: 6),
-                    Text(
-                      'Verifying slot...',
-                      style: TextStyle(fontSize: 11, color: AppTheme.inkMuted),
+                    Icon(icon, size: 17, color: AppTokens.inkSoft),
+                    const SizedBox(width: AppTokens.s8),
+                    Expanded(
+                      child: Text(
+                        valueText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTokens.tabular(AppTokens.body),
+                      ),
                     ),
                   ],
                 ),
-              )
-            else if (opt.error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  opt.error!,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: AppTheme.cancelledStyle.foreground,
-                  ),
-                ),
               ),
-            const SizedBox(height: 6),
-            DropdownButtonFormField<String?>(
-              key: ValueKey('opt_${index}_${opt.roomId}'),
-              initialValue: opt.roomId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Room',
-                isDense: true,
-              ),
-              items: rooms
-                  .map(
-                    (r) => DropdownMenuItem<String?>(
-                      value: r.id,
-                      child: Text(r.displayLabel),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (val) {
-                setState(() {
-                  opt.roomId = val;
-                  opt.verifiedBySmartFinder = false;
-                });
-                _checkOptionConflict(index);
-              },
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

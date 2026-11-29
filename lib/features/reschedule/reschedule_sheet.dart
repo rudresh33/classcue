@@ -1,9 +1,12 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/models.dart';
 import '../../core/services/supabase_service.dart';
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/widgets.dart';
 import '../auth/auth_provider.dart';
@@ -16,26 +19,24 @@ enum _FacultyActionMode {
 }
 
 /// Structured Faculty/Admin Update & Reschedule Bottom Sheet (Nielsen #5 & #3):
-/// - Zero accidental toggles: explicit segmented action modes
-/// - Smart Free-Slot Picker via `get_available_slots` surfacing freed slots first
-/// - Live `check_slot_conflicts` banner (Cohort / Faculty / Room) + tappable Free Room Chips
-/// - Temporary vs Permanent toggle (disabled if `baseTimetableId == null` or covering faculty)
-/// - Mandatory Pre-Publish `ConfirmActionDialog` before calling `update_lecture_session`
-/// - Returns `true` on success so caller displays Immediate Undo Snackbar
+/// - Explicit KPillGroup action modes (`Cancel`, `Move`, `Room`, `Restore`)
+/// - Smart Free-Slot Picker via `get_available_slots`
+/// - Live `check_slot_conflicts` banner + tappable Free Room pills
+/// - Temporary vs Permanent KSegmented toggle
+/// - Preserves Audit C2 (active coverage overwrite warning + ack checkbox),
+///   Audit C8 (initState restore check + primary facultyId + preCoverage times),
+///   TBA disabled coverage toggle, and mandatory `ConfirmActionDialog`.
 class RescheduleSheet extends StatefulWidget {
   const RescheduleSheet({super.key, required this.session});
 
   final LectureSession session;
 
   static Future<bool> show(BuildContext context, LectureSession session) async {
-    final result = await showModalBottomSheet<bool>(
+    final result = await showKSheet<bool>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      maxHeightFactor: 0.92,
+      scrollable: false,
+      contentPadding: EdgeInsets.zero,
       builder: (_) => RescheduleSheet(session: session),
     );
     return result == true;
@@ -197,6 +198,7 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
   }
 
   void _applySmartSlot(AvailableSlot slot) {
+    HapticFeedback.selectionClick();
     setState(() {
       _selectedDate = slot.slotDate;
       _startTime = DateTimeUtils.parseSqlTime(slot.startTime);
@@ -224,8 +226,7 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
     });
 
     try {
-      // Anti-probing rule: if caller is faculty, p_faculty_id MUST be auth.uid().
-      // For Admin on a covered session, check primary facultyId (who will own the slot once coverage is cleared).
+      // Anti-probing + Audit C8: Faculty -> auth.uid(), Admin -> primary facultyId
       final facultyIdToCheck = _profile.isFaculty
           ? _profile.id
           : widget.session.facultyId;
@@ -274,7 +275,7 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
       context: context,
       initialDate: _selectedDate.isBefore(today) ? today : _selectedDate,
       firstDate: today,
-      lastDate: today.add(const Duration(days: 120)),
+      lastDate: today.add(AppMotion.rescheduleHorizon),
     );
     if (picked != null) {
       setState(() {
@@ -303,6 +304,13 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
     }
   }
 
+  Room? _findRoom(List<Room> rooms, String id) {
+    for (final r in rooms) {
+      if (r.id == id) return r;
+    }
+    return null;
+  }
+
   Future<void> _confirmAndSubmit() async {
     final course = _service.courseById(widget.session.courseId);
     final oldRoom = _service.roomById(widget.session.roomId);
@@ -317,7 +325,7 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
     String? pRoomId;
     String scope = 'temporary';
     bool openCoverage = false;
-    Color accentColor = AppTheme.inkPrimary;
+    Color accentColor = AppTokens.ink;
     String confirmLabel = 'Publish Update';
 
     if (_mode == _FacultyActionMode.cancelOrPending) {
@@ -330,20 +338,26 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
       scope = 'temporary';
       openCoverage = widget.session.isFacultyTba ? false : _openForCoverage;
       accentColor = targetStatus == 'cancelled'
-          ? AppTheme.cancelledStyle.foreground
-          : AppTheme.pendingStyle.foreground;
+          ? AppTokens.danger
+          : AppTokens.warn;
       confirmLabel = targetStatus == 'cancelled'
           ? 'Confirm Cancellation'
           : 'Mark Rescheduling Pending';
     } else if (_mode == _FacultyActionMode.reschedule) {
       if (DateTimeUtils.timeOfDayToMinutes(_endTime) <=
           DateTimeUtils.timeOfDayToMinutes(_startTime)) {
-        _showSnack('End time must be after start time.');
+        showKSnack(
+          context,
+          'End time must be after start time.',
+          isError: true,
+        );
         return;
       }
       if (!_slotActuallyChanged) {
-        _showSnack(
+        showKSnack(
+          context,
           'Change the date, time, or room to reschedule this lecture.',
+          isError: true,
         );
         return;
       }
@@ -353,13 +367,17 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
       pEnd = DateTimeUtils.toSqlTime(_endTime);
       pRoomId = _selectedRoomId;
       scope = _canMakePermanent ? _changeScope : 'temporary';
-      accentColor = AppTheme.rescheduledStyle.foreground;
+      accentColor = AppTokens.info;
       confirmLabel = scope == 'permanent'
           ? 'Publish Permanent Change'
           : 'Confirm Reschedule';
     } else if (_mode == _FacultyActionMode.roomChange) {
       if (_selectedRoomId == widget.session.roomId) {
-        _showSnack('Select a different room to publish a room change.');
+        showKSnack(
+          context,
+          'Select a different room to publish a room change.',
+          isError: true,
+        );
         return;
       }
       targetStatus = widget.session.isRescheduled ? 'rescheduled' : 'scheduled';
@@ -368,7 +386,7 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
       pEnd = widget.session.preCoverageEndTime ?? widget.session.endTime;
       pRoomId = _selectedRoomId;
       scope = _canMakePermanent ? _changeScope : 'temporary';
-      accentColor = AppTheme.pendingStyle.foreground;
+      accentColor = AppTokens.warn;
       confirmLabel = 'Confirm Room Change';
     } else {
       // Restore scheduled
@@ -378,7 +396,7 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
       pEnd = widget.session.endTime;
       pRoomId = widget.session.roomId;
       scope = 'temporary';
-      accentColor = AppTheme.scheduledStyle.foreground;
+      accentColor = AppTokens.success;
       confirmLabel = 'Restore Lecture';
     }
 
@@ -470,27 +488,23 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
-      _showSnack(DateTimeUtils.prettifyError(e));
+      showKSnack(context, DateTimeUtils.prettifyError(e), isError: true);
     }
-  }
-
-  void _showSnack(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Widget _buildSmartFreeSlotsSection() {
     final standardDurations = <int>[60, 90, 120];
-    final showOriginalChip = !standardDurations.contains(
-      _originalDurationMinutes,
-    );
+    final durations = <int>[
+      ...standardDurations,
+      if (!standardDurations.contains(_originalDurationMinutes))
+        _originalDurationMinutes,
+    ];
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppTokens.s16),
       decoration: BoxDecoration(
-        color: AppTheme.surfaceTint,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.cardBorder),
+        color: AppTokens.stone,
+        borderRadius: BorderRadius.circular(AppTokens.rCard),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -499,110 +513,70 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
             children: [
               const Icon(
                 Icons.auto_awesome_rounded,
-                size: 16,
-                color: AppTheme.champagneGoldDark,
+                size: 18,
+                color: AppTokens.goldDeep,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: AppTokens.s8),
               const Expanded(
-                child: Text(
-                  'Smart Free Slots',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.inkPrimary,
-                  ),
-                ),
+                child: Text('Smart Free Slots', style: AppTokens.label),
               ),
               if (!_loadingSmartSlots)
                 IconButton(
-                  visualDensity: VisualDensity.compact,
                   tooltip: 'Refresh smart slots',
                   onPressed: _loadSmartSlots,
                   icon: const Icon(
                     Icons.refresh_rounded,
-                    size: 17,
-                    color: AppTheme.champagneGoldDark,
+                    size: 18,
+                    color: AppTokens.goldDeep,
                   ),
                 ),
             ],
           ),
           const Text(
             'Conflict-free slots for cohort, instructor & room — freed cancellation windows shown first.',
-            style: TextStyle(fontSize: 11.5, color: AppTheme.inkMuted),
+            style: AppTokens.caption,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppTokens.s12),
 
-          // Duration chips
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final mins in standardDurations)
-                ChoiceChip(
-                  label: Text(
-                    DateTimeUtils.formatMinutesShort(mins),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  selected: _smartDurationMinutes == mins,
-                  onSelected: (_) => _selectDurationChip(mins),
-                ),
-              if (showOriginalChip)
-                ChoiceChip(
-                  label: Text(
-                    'Original (${DateTimeUtils.formatMinutesShort(_originalDurationMinutes)})',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  selected: _smartDurationMinutes == _originalDurationMinutes,
-                  onSelected: (_) =>
-                      _selectDurationChip(_originalDurationMinutes),
-                ),
-            ],
+          KPillGroup<int>(
+            items: durations,
+            itemLabel: (mins) =>
+                (!standardDurations.contains(mins) &&
+                    mins == _originalDurationMinutes)
+                ? 'Original (${DateTimeUtils.formatMinutesShort(mins)})'
+                : DateTimeUtils.formatMinutesShort(mins),
+            selectedValues: {_smartDurationMinutes},
+            onToggle: _selectDurationChip,
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppTokens.s6),
 
-          // Filter chips
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: AppTokens.s8,
+            runSpacing: AppTokens.s4,
             children: [
-              FilterChip(
-                label: const Text(
-                  'Include Sat',
-                  style: TextStyle(fontSize: 11.5),
-                ),
+              KPill(
+                label: 'Include Sat',
                 selected: _includeSaturday,
-                onSelected: (v) {
-                  setState(() => _includeSaturday = v);
+                showCheck: true,
+                onTap: () {
+                  setState(() => _includeSaturday = !_includeSaturday);
                   _loadSmartSlots();
                 },
               ),
-              FilterChip(
-                label: const Text(
-                  'Allow Lunch',
-                  style: TextStyle(fontSize: 11.5),
-                ),
+              KPill(
+                label: 'Allow Lunch',
                 selected: _allowLunch,
-                onSelected: (v) {
-                  setState(() => _allowLunch = v);
+                showCheck: true,
+                onTap: () {
+                  setState(() => _allowLunch = !_allowLunch);
                   _loadSmartSlots();
                 },
               ),
-              ActionChip(
-                avatar: Icon(
-                  _daysAhead >= 14
-                      ? Icons.check_rounded
-                      : Icons.date_range_rounded,
-                  size: 15,
-                  color: AppTheme.champagneGoldDark,
-                ),
-                label: Text(
-                  _daysAhead >= 14 ? 'Showing 14 days' : 'Show more · 14 days',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                onPressed: () {
+              KPill(
+                label: _daysAhead >= 14 ? '14 days' : 'Show more · 14 days',
+                selected: _daysAhead >= 14,
+                icon: Icons.date_range_rounded,
+                onTap: () {
                   setState(() {
                     if (_daysAhead < 14) {
                       _daysAhead = 14;
@@ -617,52 +591,39 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppTokens.s12),
 
           if (_loadingSmartSlots)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+            const KSkeletonScope(
+              child: Column(
                 children: [
-                  SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  SizedBox(width: 10),
-                  Text(
-                    'Finding conflict-free slots...',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: AppTheme.inkSecondary,
-                    ),
-                  ),
+                  KSkeletonRow(),
+                  SizedBox(height: AppTokens.s8),
+                  KSkeletonRow(),
                 ],
               ),
             )
           else if (_smartSlotsError != null)
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.all(AppTokens.s12),
               decoration: BoxDecoration(
-                color: AppTheme.cancelledStyle.background,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.cancelledStyle.border),
+                color: AppTokens.dangerWash,
+                borderRadius: BorderRadius.circular(AppTokens.rInput),
               ),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
                       _smartSlotsError!,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppTheme.cancelledStyle.foreground,
+                      style: AppTokens.caption.copyWith(
+                        color: AppTokens.danger,
                       ),
                     ),
                   ),
-                  TextButton(
+                  KButton.text(
+                    label: 'Retry',
+                    foregroundColor: AppTokens.danger,
                     onPressed: _loadSmartSlots,
-                    child: const Text('Retry'),
                   ),
                 ],
               ),
@@ -670,30 +631,31 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
           else if (_smartSlots.isEmpty)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(AppTokens.s12),
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.cardBorder),
+                color: AppTokens.surface,
+                borderRadius: BorderRadius.circular(AppTokens.rInput),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'No conflict-free ${DateTimeUtils.formatMinutesShort(_smartDurationMinutes)} slots found in the next $_daysAhead days.',
-                    style: const TextStyle(
-                      fontSize: 12.5,
+                    style: AppTokens.meta.copyWith(
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.inkPrimary,
+                      color: AppTokens.ink,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: AppTokens.s8),
                   Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
+                    spacing: AppTokens.s8,
+                    runSpacing: AppTokens.s8,
                     children: [
                       if (_daysAhead < 14)
-                        FilledButton.tonalIcon(
+                        KButton.secondary(
+                          label: 'Search next 14 days',
+                          expand: false,
+                          height: AppTokens.touchMin,
                           onPressed: () {
                             setState(() {
                               _daysAhead = 14;
@@ -701,17 +663,16 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
                             });
                             _loadSmartSlots();
                           },
-                          icon: const Icon(Icons.date_range_rounded, size: 16),
-                          label: const Text('Search next 14 days'),
                         ),
                       if (!_includeSaturday)
-                        OutlinedButton.icon(
+                        KButton.secondary(
+                          label: 'Include Saturday',
+                          expand: false,
+                          height: AppTokens.touchMin,
                           onPressed: () {
                             setState(() => _includeSaturday = true);
                             _loadSmartSlots();
                           },
-                          icon: const Icon(Icons.weekend_outlined, size: 16),
-                          label: const Text('Include Saturday'),
                         ),
                     ],
                   ),
@@ -721,14 +682,17 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
           else
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 240),
-              child: ListView.builder(
+              child: ListView.separated(
                 shrinkWrap: true,
                 itemCount: _smartSlots.length,
+                separatorBuilder: (_, _) =>
+                    const SizedBox(height: AppTokens.s8),
                 itemBuilder: (_, idx) {
                   final slot = _smartSlots[idx];
-                  return SmartSlotCard(
+                  final selected = _selectedSmartSlotKey == slot.slotKey;
+                  return _RescheduleSmartSlotTile(
                     slot: slot,
-                    isSelected: _selectedSmartSlotKey == slot.slotKey,
+                    selected: selected,
                     onTap: () => _applySmartSlot(slot),
                   );
                 },
@@ -739,475 +703,580 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
     );
   }
 
+  String _modeLabel(_FacultyActionMode mode) {
+    switch (mode) {
+      case _FacultyActionMode.cancelOrPending:
+        return 'Cancel';
+      case _FacultyActionMode.reschedule:
+        return 'Move';
+      case _FacultyActionMode.roomChange:
+        return 'Room';
+      case _FacultyActionMode.restoreScheduled:
+        return 'Restore';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final course = _service.courseById(widget.session.courseId);
     final rooms = _service.rooms;
+    final selectedRoomObj = _findRoom(rooms, _selectedRoomId);
 
-    final segments = <ButtonSegment<_FacultyActionMode>>[
-      const ButtonSegment(
-        value: _FacultyActionMode.cancelOrPending,
-        label: Text(
-          'Cancel',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 12),
-        ),
-      ),
-      const ButtonSegment(
-        value: _FacultyActionMode.reschedule,
-        label: Text(
-          'Move',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 12),
-        ),
-      ),
-      const ButtonSegment(
-        value: _FacultyActionMode.roomChange,
-        label: Text(
-          'Room',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 12),
-        ),
-      ),
-      if (_canRestore)
-        const ButtonSegment(
-          value: _FacultyActionMode.restoreScheduled,
-          label: Text(
-            'Restore',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12),
-          ),
-        ),
+    final modes = <_FacultyActionMode>[
+      _FacultyActionMode.cancelOrPending,
+      _FacultyActionMode.reschedule,
+      _FacultyActionMode.roomChange,
+      if (_canRestore) _FacultyActionMode.restoreScheduled,
     ];
 
     final coveringFac = _service.facultyById(widget.session.coveringFacultyId);
     final coveringCourse = _service.courseById(widget.session.coveringCourseId);
-    final bool needsCoverageAck =
+    final needsCoverageAck =
         widget.session.isCovered && !_acknowledgeOverwriteCoverage;
-    final bool conflictBlocksSubmit =
+    final conflictBlocksSubmit =
         _needsConflictCheck &&
         (_checkingConflict ||
             _conflictResult == null ||
             _conflictResult!.hasConflict);
 
-    return SafeArea(
-      top: false,
-      bottom: false,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          12,
-          20,
-          AppTheme.sheetBottomPadding(context, extra: 20),
-        ),
-        child: SingleChildScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    final submitLabel = needsCoverageAck
+        ? 'Confirm Coverage Overwrite Above'
+        : (_needsConflictCheck && _checkingConflict)
+        ? 'Checking Slot Conflicts…'
+        : (_needsConflictCheck && (_conflictResult?.hasConflict ?? false))
+        ? 'Resolve Slot Conflict First'
+        : 'Review & Confirm Update';
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Header
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppTokens.screenPadding,
+            AppTokens.s8,
+            AppTokens.s12,
+            AppTokens.s8,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppTheme.cardBorder,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Update ${course?.code ?? 'Lecture'}',
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.inkPrimary,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                '${course?.name ?? ''} · ${DateTimeUtils.formatSlotSummary(widget.session.sessionDate, widget.session.startTime, widget.session.endTime)}',
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  color: AppTheme.inkMuted,
-                ),
-              ),
-              if (widget.session.isCovered) ...[
-                const SizedBox(height: 12),
-                // Audit C2: Prominent warning & explicit acknowledgment before overwriting active coverage
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppTheme.cancelledStyle.background,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppTheme.cancelledStyle.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            Icons.warning_amber_rounded,
-                            size: 18,
-                            color: AppTheme.cancelledStyle.foreground,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'This slot is currently covered by ${coveringFac?.displayLabel ?? 'another faculty'}'
-                              '${coveringCourse != null ? ' (${coveringCourse.code} · ${coveringCourse.name})' : ''}. '
-                              'Publishing an update will remove their active coverage.',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.cancelledStyle.foreground,
-                                height: 1.35,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      CheckboxListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        value: _acknowledgeOverwriteCoverage,
-                        onChanged: (v) => setState(
-                          () => _acknowledgeOverwriteCoverage = v ?? false,
-                        ),
-                        title: const Text(
-                          'I understand this will cancel the covering faculty\'s session',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.inkPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 14),
-
-              // Segmented action selector (compact iconless for 360px 4-segment safety)
-              SegmentedButton<_FacultyActionMode>(
-                segments: segments,
-                selected: {_mode},
-                showSelectedIcon: false,
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  padding: WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                  ),
-                ),
-                onSelectionChanged: (selection) {
-                  setState(() {
-                    _mode = selection.first;
-                    _conflictResult = null;
-                    _conflictError = null;
-                    if (_mode == _FacultyActionMode.cancelOrPending ||
-                        _mode == _FacultyActionMode.restoreScheduled) {
-                      _changeScope = 'temporary';
-                    }
-                  });
-                  if (_mode == _FacultyActionMode.reschedule) {
-                    _loadSmartSlots();
-                  }
-                  if (_needsConflictCheck) {
-                    _runConflictCheck();
-                  }
-                },
-              ),
-              const SizedBox(height: 16),
-
-              // Mode 1: Cancel / Pending
-              if (_mode == _FacultyActionMode.cancelOrPending) ...[
-                const Text(
-                  'Status to Publish',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ChoiceChip(
-                      label: const Text('Cancelled'),
-                      selected: _cancelStatus == 'cancelled',
-                      onSelected: (_) =>
-                          setState(() => _cancelStatus = 'cancelled'),
+                    Text(
+                      'Update ${course?.code ?? 'Lecture'}',
+                      style: AppTokens.emptyTitle,
                     ),
-                    ChoiceChip(
-                      label: const Text('Rescheduling Pending'),
-                      selected: _cancelStatus == 'rescheduling_pending',
-                      onSelected: (_) => setState(
-                        () => _cancelStatus = 'rescheduling_pending',
-                      ),
+                    const SizedBox(height: AppTokens.s4),
+                    Text(
+                      '${course?.name ?? ''} · ${DateTimeUtils.formatSlotSummary(widget.session.sessionDate, widget.session.startTime, widget.session.endTime)}',
+                      style: AppTokens.tabular(AppTokens.meta),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                SwitchListTile.adaptive(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 2,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(color: AppTheme.cardBorder),
-                  ),
-                  title: const Text(
-                    'Open for faculty coverage',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  subtitle: Text(
-                    widget.session.isFacultyTba
-                        ? 'Unavailable for TBA sessions — assign a faculty member first.'
-                        : 'Allows another faculty member to volunteer to cover this slot.',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  value: widget.session.isFacultyTba ? false : _openForCoverage,
-                  onChanged: widget.session.isFacultyTba
-                      ? null
-                      : (v) => setState(() => _openForCoverage = v),
-                ),
-              ],
-
-              // Mode 2: Reschedule Slot (Smart Free Slots + Manual Fine-Tuning)
-              if (_mode == _FacultyActionMode.reschedule) ...[
-                _buildSmartFreeSlotsSection(),
-                const SizedBox(height: 14),
-                const Text(
-                  'Selected / Manual Slot',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _pickDate,
-                        icon: const Icon(
-                          Icons.calendar_today_rounded,
-                          size: 16,
-                        ),
-                        label: Text(
-                          DateTimeUtils.formatCampusDate(_selectedDate),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 11,
-                          ),
-                        ),
-                        onPressed: () => _pickTime(isStart: true),
-                        icon: const Icon(Icons.schedule_rounded, size: 15),
-                        label: Text(
-                          'Start ${DateTimeUtils.formatTimeOfDay(_startTime)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12.5),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 11,
-                          ),
-                        ),
-                        onPressed: () => _pickTime(isStart: false),
-                        icon: const Icon(Icons.schedule_rounded, size: 15),
-                        label: Text(
-                          'End ${DateTimeUtils.formatTimeOfDay(_endTime)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12.5),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-              ],
-
-              // Room selector for Reschedule or Room Change
-              if (_mode == _FacultyActionMode.reschedule ||
-                  _mode == _FacultyActionMode.roomChange) ...[
-                DropdownButtonFormField<String>(
-                  key: ValueKey('room_$_selectedRoomId'),
-                  initialValue: _selectedRoomId,
-                  decoration: const InputDecoration(
-                    labelText: 'Classroom / Lab',
-                    prefixIcon: Icon(Icons.meeting_room_outlined),
-                  ),
-                  items: rooms
-                      .map(
-                        (r) => DropdownMenuItem(
-                          value: r.id,
-                          child: Text('${r.displayLabel} · Cap ${r.capacity}'),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (val) {
-                    if (val == null) return;
-                    setState(() => _selectedRoomId = val);
-                    _runConflictCheck();
-                  },
-                ),
-                const SizedBox(height: 12),
-
-                // Temporary vs Permanent scope selector
-                const Text(
-                  'Change Scope',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    ChoiceChip(
-                      label: const Text('Temporary (This date)'),
-                      selected: _changeScope == 'temporary',
-                      onSelected: (_) =>
-                          setState(() => _changeScope = 'temporary'),
-                    ),
-                    ChoiceChip(
-                      label: const Text('Permanent (Weekly)'),
-                      selected: _changeScope == 'permanent',
-                      onSelected: _canMakePermanent
-                          ? (_) => setState(() => _changeScope = 'permanent')
-                          : null,
-                    ),
-                  ],
-                ),
-                if (!_canMakePermanent) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    widget.session.baseTimetableId == null
-                        ? 'Permanent updates require a lecture linked to the recurring weekly timetable.'
-                        : 'Only the primary assigned faculty or admin can make permanent timetable changes.',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: AppTheme.inkMuted,
-                    ),
-                  ),
-                ],
-              ],
-
-              // Mode 4: Restore Scheduled info
-              if (_mode == _FacultyActionMode.restoreScheduled) ...[
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppTheme.scheduledStyle.background,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppTheme.scheduledStyle.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.restore_rounded,
-                        color: AppTheme.scheduledStyle.foreground,
-                      ),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Text(
-                          'Restores this session to Scheduled at its current date, time, and room (conflict-checked below).',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: AppTheme.inkPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-
-              // Live Conflict Check Banner + Free Room Suggestions
-              if (_needsConflictCheck) ...[
-                const SizedBox(height: 14),
-                _ConflictCheckBanner(
-                  checking: _checkingConflict,
-                  error: _conflictError,
-                  result: _conflictResult,
-                  selectedRoomId: _selectedRoomId,
-                  onRefresh: _runConflictCheck,
-                  onSelectRoom: _mode == _FacultyActionMode.restoreScheduled
-                      ? null
-                      : (roomId) {
-                          setState(() => _selectedRoomId = roomId);
-                          _runConflictCheck();
-                        },
-                ),
-              ],
-
-              const SizedBox(height: 14),
-              TextField(
-                controller: _reasonCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Reason / Note (optional)',
-                  hintText: 'e.g., Faculty travel, lab equipment maintenance, exam prep',
-                ),
               ),
-              const SizedBox(height: 16),
-
-              FilledButton.icon(
-                onPressed:
-                    _submitting || conflictBlocksSubmit || needsCoverageAck
-                    ? null
-                    : _confirmAndSubmit,
-                icon: _submitting
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.fact_check_outlined, size: 18),
-                label: Text(
-                  needsCoverageAck
-                      ? 'Confirm Coverage Overwrite Above'
-                      : (_needsConflictCheck && _checkingConflict)
-                      ? 'Checking Slot Conflicts...'
-                      : (_needsConflictCheck &&
-                            (_conflictResult?.hasConflict ?? false))
-                      ? 'Resolve Slot Conflict First'
-                      : 'Review & Confirm Update',
-                ),
+              IconButton(
+                tooltip: 'Close',
+                onPressed: () => Navigator.of(context).pop(false),
+                icon: const Icon(Icons.close_rounded, color: AppTokens.inkSoft),
               ),
             ],
           ),
         ),
+        const Divider(height: 1),
+
+        // Scrollable form body
+        Flexible(
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(
+              AppTokens.screenPadding,
+              AppTokens.s16,
+              AppTokens.screenPadding,
+              AppTokens.s20,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (widget.session.isCovered) ...[
+                  // Audit C2: Prominent warning & mandatory acknowledgment before overwriting active coverage
+                  Container(
+                    padding: const EdgeInsets.all(AppTokens.s12),
+                    decoration: BoxDecoration(
+                      color: AppTokens.warnWash,
+                      borderRadius: BorderRadius.circular(AppTokens.rInput),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.warning_amber_rounded,
+                              size: 18,
+                              color: AppTokens.warn,
+                            ),
+                            const SizedBox(width: AppTokens.s8),
+                            Expanded(
+                              child: Text(
+                                'This slot is currently covered by ${coveringFac?.displayLabel ?? 'another faculty'}'
+                                '${coveringCourse != null ? ' (${coveringCourse.code} · ${coveringCourse.name})' : ''}. '
+                                'Publishing an update will remove their active coverage.',
+                                style: AppTokens.caption.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTokens.warn,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppTokens.s6),
+                        CheckboxListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: _acknowledgeOverwriteCoverage,
+                          onChanged: (v) => setState(
+                            () => _acknowledgeOverwriteCoverage = v ?? false,
+                          ),
+                          title: Text(
+                            "I understand this will cancel the covering faculty's session",
+                            style: AppTokens.caption.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: AppTokens.ink,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppTokens.s16),
+                ],
+
+                // Action mode selector (KPillGroup — 360px safe)
+                KPillGroup<_FacultyActionMode>(
+                  items: modes,
+                  itemLabel: _modeLabel,
+                  selectedValues: {_mode},
+                  onToggle: (next) {
+                    setState(() {
+                      _mode = next;
+                      _conflictResult = null;
+                      _conflictError = null;
+                      if (_mode == _FacultyActionMode.cancelOrPending ||
+                          _mode == _FacultyActionMode.restoreScheduled) {
+                        _changeScope = 'temporary';
+                      }
+                    });
+                    if (_mode == _FacultyActionMode.reschedule) {
+                      _loadSmartSlots();
+                    }
+                    if (_needsConflictCheck) {
+                      _runConflictCheck();
+                    }
+                  },
+                ),
+                const SizedBox(height: AppTokens.s16),
+
+                // Mode 1: Cancel / Pending
+                if (_mode == _FacultyActionMode.cancelOrPending) ...[
+                  const Text('Status to Publish', style: AppTokens.label),
+                  const SizedBox(height: AppTokens.s8),
+                  KSegmented<String>(
+                    options: const [
+                      KSegmentOption(value: 'cancelled', label: 'Cancelled'),
+                      KSegmentOption(
+                        value: 'rescheduling_pending',
+                        label: 'Pending',
+                      ),
+                    ],
+                    value: _cancelStatus,
+                    onChanged: (val) => setState(() => _cancelStatus = val),
+                  ),
+                  const SizedBox(height: AppTokens.s12),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: AppTokens.stone,
+                      borderRadius: BorderRadius.circular(AppTokens.rInput),
+                    ),
+                    child: SwitchListTile.adaptive(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: AppTokens.s16,
+                        vertical: AppTokens.s4,
+                      ),
+                      title: const Text(
+                        'Open for faculty coverage',
+                        style: AppTokens.label,
+                      ),
+                      subtitle: Text(
+                        widget.session.isFacultyTba
+                            ? 'Unavailable for TBA sessions — assign a faculty member first.'
+                            : 'Allows another faculty member to volunteer to cover this slot.',
+                        style: AppTokens.caption,
+                      ),
+                      value: widget.session.isFacultyTba
+                          ? false
+                          : _openForCoverage,
+                      onChanged: widget.session.isFacultyTba
+                          ? null
+                          : (v) => setState(() => _openForCoverage = v),
+                    ),
+                  ),
+                ],
+
+                // Mode 2: Reschedule Slot
+                if (_mode == _FacultyActionMode.reschedule) ...[
+                  _buildSmartFreeSlotsSection(),
+                  const SizedBox(height: AppTokens.s16),
+                  const Text('Selected / Manual Slot', style: AppTokens.label),
+                  const SizedBox(height: AppTokens.s8),
+                  _ReschedulePickerField(
+                    icon: Icons.calendar_today_rounded,
+                    valueText: DateTimeUtils.formatCampusDate(_selectedDate),
+                    onTap: _pickDate,
+                  ),
+                  const SizedBox(height: AppTokens.s12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ReschedulePickerField(
+                          label: 'Start',
+                          icon: Icons.schedule_rounded,
+                          valueText: DateTimeUtils.formatTimeOfDay(_startTime),
+                          onTap: () => _pickTime(isStart: true),
+                        ),
+                      ),
+                      const SizedBox(width: AppTokens.s12),
+                      Expanded(
+                        child: _ReschedulePickerField(
+                          label: 'End',
+                          icon: Icons.schedule_rounded,
+                          valueText: DateTimeUtils.formatTimeOfDay(_endTime),
+                          onTap: () => _pickTime(isStart: false),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppTokens.s16),
+                ],
+
+                // Room selector & Scope for Reschedule or Room Change
+                if (_mode == _FacultyActionMode.reschedule ||
+                    _mode == _FacultyActionMode.roomChange) ...[
+                  KSelectField<Room>(
+                    label: 'Classroom / Lab',
+                    sheetTitle: 'Select Classroom or Lab',
+                    items: rooms,
+                    value: selectedRoomObj,
+                    prefixIcon: const Icon(
+                      Icons.meeting_room_outlined,
+                      size: 20,
+                      color: AppTokens.inkSoft,
+                    ),
+                    itemLabel: (r) => '${r.displayLabel} · Cap ${r.capacity}',
+                    itemSubtitle: (r) => r.building,
+                    onChanged: (room) {
+                      if (room == null) return;
+                      setState(() => _selectedRoomId = room.id);
+                      _runConflictCheck();
+                    },
+                  ),
+                  const SizedBox(height: AppTokens.s16),
+                  const Text('Change Scope', style: AppTokens.label),
+                  const SizedBox(height: AppTokens.s8),
+                  if (_canMakePermanent)
+                    KSegmented<String>(
+                      options: const [
+                        KSegmentOption(value: 'temporary', label: 'Temporary'),
+                        KSegmentOption(value: 'permanent', label: 'Permanent'),
+                      ],
+                      value: _changeScope,
+                      onChanged: (val) => setState(() => _changeScope = val),
+                    )
+                  else ...[
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: KStatusPill(
+                        label: 'Temporary (This date only)',
+                        tone: KStatusTone.neutral,
+                      ),
+                    ),
+                    const SizedBox(height: AppTokens.s6),
+                    Text(
+                      widget.session.baseTimetableId == null
+                          ? 'Permanent updates require a lecture linked to the recurring weekly timetable.'
+                          : 'Only the primary assigned faculty or admin can make permanent timetable changes.',
+                      style: AppTokens.caption,
+                    ),
+                  ],
+                ],
+
+                // Mode 4: Restore Scheduled info
+                if (_mode == _FacultyActionMode.restoreScheduled) ...[
+                  Container(
+                    padding: const EdgeInsets.all(AppTokens.s16),
+                    decoration: BoxDecoration(
+                      color: AppTokens.successWash,
+                      borderRadius: BorderRadius.circular(AppTokens.rInput),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.restore_rounded,
+                          size: 20,
+                          color: AppTokens.success,
+                        ),
+                        const SizedBox(width: AppTokens.s12),
+                        Expanded(
+                          child: Text(
+                            'Restores this session to Scheduled at its current date, time, and room (conflict-checked below).',
+                            style: AppTokens.meta.copyWith(
+                              color: AppTokens.ink,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+
+                // Live Conflict Check Banner
+                if (_needsConflictCheck) ...[
+                  const SizedBox(height: AppTokens.s16),
+                  _ConflictCheckBanner(
+                    checking: _checkingConflict,
+                    error: _conflictError,
+                    result: _conflictResult,
+                    selectedRoomId: _selectedRoomId,
+                    onRefresh: _runConflictCheck,
+                    onSelectRoom: _mode == _FacultyActionMode.restoreScheduled
+                        ? null
+                        : (roomId) {
+                            setState(() => _selectedRoomId = roomId);
+                            _runConflictCheck();
+                          },
+                  ),
+                ],
+
+                const SizedBox(height: AppTokens.s16),
+                KField(
+                  controller: _reasonCtrl,
+                  label: 'Reason / Note (optional)',
+                  hintText: 'e.g., Faculty travel, lab equipment maintenance, exam prep',
+                  maxLines: 2,
+                  textInputAction: TextInputAction.done,
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // Sticky bottom action bar
+        Container(
+          decoration: const BoxDecoration(
+            color: AppTokens.tint,
+            border: Border(
+              top: BorderSide(
+                color: AppTokens.hairline,
+                width: AppTokens.hairlineWidth,
+              ),
+            ),
+          ),
+          padding: const EdgeInsets.fromLTRB(
+            AppTokens.screenPadding,
+            AppTokens.s12,
+            AppTokens.screenPadding,
+            AppTokens.s16,
+          ),
+          child: KButton.primary(
+            icon: Icons.fact_check_outlined,
+            label: submitLabel,
+            loading: _submitting,
+            onPressed: (_submitting || conflictBlocksSubmit || needsCoverageAck)
+                ? null
+                : _confirmAndSubmit,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RescheduleSmartSlotTile extends StatelessWidget {
+  const _RescheduleSmartSlotTile({
+    required this.slot,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AvailableSlot slot;
+  final bool selected;
+  final VoidCallback onTap;
+
+  KStatusPill _sourcePill() {
+    switch (slot.slotSource) {
+      case 'freed_by_cancellation':
+        return const KStatusPill(
+          label: 'Freed Slot',
+          icon: Icons.bolt_rounded,
+          tone: KStatusTone.success,
+        );
+      case 'saturday_makeup':
+        return const KStatusPill(
+          label: 'Sat Make-up',
+          icon: Icons.weekend_outlined,
+          tone: KStatusTone.warn,
+        );
+      default:
+        return const KStatusPill(
+          label: 'Open Gap',
+          icon: Icons.schedule_rounded,
+          tone: KStatusTone.info,
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppTokens.goldWash : AppTokens.surface,
+      borderRadius: BorderRadius.circular(AppTokens.rInput),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        splashColor: AppTokens.splashGold,
+        highlightColor: Colors.transparent,
+        child: Container(
+          padding: const EdgeInsets.all(AppTokens.s12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppTokens.rInput),
+            border: selected
+                ? Border.all(
+                    color: AppTokens.goldDeep,
+                    width: AppTokens.focusBorderWidth,
+                  )
+                : null,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: AppTokens.s6,
+                      runSpacing: AppTokens.s4,
+                      children: [
+                        _sourcePill(),
+                        KStatusPill(
+                          label: slot.recommendedRoomDisplay,
+                          icon: slot.recommendedRoomIsLab
+                              ? Icons.computer_rounded
+                              : Icons.meeting_room_outlined,
+                          tone: KStatusTone.neutral,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppTokens.s6),
+                    Text(
+                      DateTimeUtils.formatSlotSummary(
+                        slot.slotDate,
+                        slot.startTime,
+                        slot.endTime,
+                      ),
+                      style: AppTokens.tabular(AppTokens.label),
+                    ),
+                    if (slot.slotLabel.trim().isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        slot.slotLabel,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTokens.caption,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (selected) ...[
+                const SizedBox(width: AppTokens.s8),
+                const Icon(
+                  Icons.check_circle_rounded,
+                  size: 22,
+                  color: AppTokens.goldDeep,
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
+    );
+  }
+}
+
+class _ReschedulePickerField extends StatelessWidget {
+  const _ReschedulePickerField({
+    this.label,
+    required this.icon,
+    required this.valueText,
+    required this.onTap,
+  });
+
+  final String? label;
+  final IconData icon;
+  final String valueText;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (label != null) ...[
+          Text(label!, style: AppTokens.label),
+          const SizedBox(height: AppTokens.s6),
+        ],
+        Material(
+          color: AppTokens.stone,
+          borderRadius: BorderRadius.circular(AppTokens.rInput),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            splashColor: AppTokens.splashGold,
+            highlightColor: Colors.transparent,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: AppTokens.inputHeight,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppTokens.s12),
+                child: Row(
+                  children: [
+                    Icon(icon, size: 17, color: AppTokens.inkSoft),
+                    const SizedBox(width: AppTokens.s8),
+                    Expanded(
+                      child: Text(
+                        valueText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTokens.tabular(AppTokens.body),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1233,85 +1302,71 @@ class _ConflictCheckBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     if (checking) {
       return Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(AppTokens.s12),
         decoration: BoxDecoration(
-          color: AppTheme.surfaceTint,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppTheme.cardBorder),
+          color: AppTokens.stone,
+          borderRadius: BorderRadius.circular(AppTokens.rInput),
         ),
-        child: const Row(
-          children: [
-            SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            SizedBox(width: 10),
-            Text(
-              'Checking cohort, faculty & room conflicts...',
-              style: TextStyle(fontSize: 12.5, color: AppTheme.inkSecondary),
-            ),
-          ],
+        child: const KSkeletonScope(
+          child: Row(
+            children: [
+              KSkeleton(height: 18, circle: true),
+              SizedBox(width: AppTokens.s12),
+              Expanded(child: KSkeleton(height: 14)),
+            ],
+          ),
         ),
       );
     }
 
     if (error != null) {
       return Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(AppTokens.s12),
         decoration: BoxDecoration(
-          color: AppTheme.cancelledStyle.background,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppTheme.cancelledStyle.border),
+          color: AppTokens.dangerWash,
+          borderRadius: BorderRadius.circular(AppTokens.rInput),
         ),
         child: Row(
           children: [
-            Icon(
+            const Icon(
               Icons.warning_amber_rounded,
               size: 18,
-              color: AppTheme.cancelledStyle.foreground,
+              color: AppTokens.danger,
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: AppTokens.s8),
             Expanded(
               child: Text(
                 error!,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppTheme.cancelledStyle.foreground,
-                ),
+                style: AppTokens.caption.copyWith(color: AppTokens.danger),
               ),
             ),
-            TextButton(onPressed: onRefresh, child: const Text('Retry')),
+            KButton.text(
+              label: 'Retry',
+              foregroundColor: AppTokens.danger,
+              onPressed: onRefresh,
+            ),
           ],
         ),
       );
     }
 
     if (result == null) {
-      return OutlinedButton.icon(
+      return KButton.secondary(
+        icon: Icons.verified_user_outlined,
+        label: 'Check Slot Conflicts',
         onPressed: onRefresh,
-        icon: const Icon(Icons.verified_user_outlined, size: 17),
-        label: const Text('Check Slot Conflicts'),
       );
     }
 
     final hasConflict = result!.hasConflict;
-    final bg = hasConflict
-        ? AppTheme.cancelledStyle.background
-        : AppTheme.scheduledStyle.background;
-    final border = hasConflict
-        ? AppTheme.cancelledStyle.border
-        : AppTheme.scheduledStyle.border;
-    final fg = hasConflict
-        ? AppTheme.cancelledStyle.foreground
-        : AppTheme.scheduledStyle.foreground;
+    final bg = hasConflict ? AppTokens.dangerWash : AppTokens.successWash;
+    final fg = hasConflict ? AppTokens.danger : AppTokens.success;
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppTokens.s16),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: border),
+        borderRadius: BorderRadius.circular(AppTokens.rInput),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1325,80 +1380,53 @@ class _ConflictCheckBanner extends StatelessWidget {
                 size: 18,
                 color: fg,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppTokens.s8),
               Expanded(
                 child: Text(
                   hasConflict
                       ? 'Slot conflict detected'
                       : 'No conflicts — slot is clear!',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: fg,
-                  ),
+                  style: AppTokens.label.copyWith(color: fg),
                 ),
               ),
               IconButton(
-                visualDensity: VisualDensity.compact,
                 tooltip: 'Re-check conflicts',
                 onPressed: onRefresh,
                 icon: Icon(Icons.refresh_rounded, size: 18, color: fg),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppTokens.s6),
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: AppTokens.s6,
+            runSpacing: AppTokens.s6,
             children: [
-              _ConflictChip(label: 'Cohort', conflict: result!.cohortConflict),
-              _ConflictChip(
+              _ConflictPill(label: 'Cohort', conflict: result!.cohortConflict),
+              _ConflictPill(
                 label: 'Faculty',
                 conflict: result!.facultyConflict,
               ),
-              _ConflictChip(label: 'Room', conflict: result!.roomConflict),
+              _ConflictPill(label: 'Room', conflict: result!.roomConflict),
             ],
           ),
           if (result!.suggestedRooms.isNotEmpty && onSelectRoom != null) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: AppTokens.s12),
             const Text(
               'Free rooms for this slot (tap to select):',
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.inkPrimary,
-              ),
+              style: AppTokens.caption,
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: AppTokens.s8),
             Wrap(
-              spacing: 6,
-              runSpacing: 6,
+              spacing: AppTokens.s6,
+              runSpacing: AppTokens.s4,
               children: result!.suggestedRooms.map((r) {
-                final isSelected = r.id == selectedRoomId;
-                return ActionChip(
-                  avatar: Icon(
-                    r.isLab
-                        ? Icons.computer_rounded
-                        : Icons.meeting_room_outlined,
-                    size: 14,
-                    color: isSelected
-                        ? AppTheme.pureWhite
-                        : AppTheme.champagneGoldDark,
-                  ),
-                  label: Text(
-                    r.isLab ? '${r.roomNumber} (Lab)' : r.roomNumber,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: isSelected
-                          ? AppTheme.pureWhite
-                          : AppTheme.inkPrimary,
-                    ),
-                  ),
-                  backgroundColor: isSelected
-                      ? AppTheme.inkPrimary
-                      : AppTheme.pureWhite,
-                  onPressed: () => onSelectRoom!(r.id),
+                return KPill(
+                  label: r.isLab ? '${r.roomNumber} (Lab)' : r.roomNumber,
+                  icon: r.isLab
+                      ? Icons.computer_rounded
+                      : Icons.meeting_room_outlined,
+                  selected: r.id == selectedRoomId,
+                  onTap: () => onSelectRoom!(r.id),
                 );
               }).toList(),
             ),
@@ -1409,21 +1437,18 @@ class _ConflictCheckBanner extends StatelessWidget {
   }
 }
 
-class _ConflictChip extends StatelessWidget {
-  const _ConflictChip({required this.label, required this.conflict});
+class _ConflictPill extends StatelessWidget {
+  const _ConflictPill({required this.label, required this.conflict});
 
   final String label;
   final bool conflict;
 
   @override
   Widget build(BuildContext context) {
-    final style = conflict ? AppTheme.cancelledStyle : AppTheme.scheduledStyle;
-    return InfoPill(
+    return KStatusPill(
       label: conflict ? '$label Conflict' : '$label Free',
       icon: conflict ? Icons.close_rounded : Icons.check_rounded,
-      foreground: style.foreground,
-      background: Colors.white,
-      border: style.border,
+      tone: conflict ? KStatusTone.danger : KStatusTone.success,
     );
   }
 }
