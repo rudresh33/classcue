@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/models.dart';
+import '../theme/app_theme.dart';
 
-/// Compact role + cohort/batch chip displayed in the top AppBar.
+/// Compact role + cohort/batch chip displayed in the top AppBar and Profile Sheet.
 class RoleBadge extends StatelessWidget {
   const RoleBadge({super.key, required this.profile, this.cohort, this.onTap});
 
@@ -27,45 +28,66 @@ class RoleBadge extends StatelessWidget {
     return 'Admin · GBS';
   }
 
-  Color get _accent {
+  ({Color fg, Color bg, Color border}) get _palette {
     switch (profile.role) {
       case 'faculty':
-        return const Color(0xFF3730A3);
+        return (
+          fg: AppTheme.champagneGoldDark,
+          bg: AppTheme.champagneGoldSoft,
+          border: AppTheme.champagneGoldBorder,
+        );
       case 'cr':
-        return const Color(0xFF0F766E);
+        return (
+          fg: AppTheme.coveredStyle.foreground,
+          bg: AppTheme.coveredStyle.background,
+          border: AppTheme.coveredStyle.border,
+        );
       case 'admin':
-        return const Color(0xFF7C2D12);
+        return (
+          fg: AppTheme.warmTerracotta,
+          bg: AppTheme.warmTerracottaSoft,
+          border: AppTheme.warmTerracottaBorder,
+        );
       default:
-        return const Color(0xFF1D4ED8);
+        return (
+          fg: AppTheme.rescheduledStyle.foreground,
+          bg: AppTheme.rescheduledStyle.background,
+          border: AppTheme.rescheduledStyle.border,
+        );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = _palette;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(999),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: _accent.withValues(alpha: 0.1),
+          color: p.bg,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: _accent.withValues(alpha: 0.3)),
+          border: Border.all(color: p.border),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              _label,
-              style: TextStyle(
-                color: _accent,
-                fontSize: 11.5,
-                fontWeight: FontWeight.w700,
+            Flexible(
+              child: Text(
+                _label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: p.fg,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             if (onTap != null) ...[
-              const SizedBox(width: 4),
-              Icon(Icons.expand_more_rounded, size: 15, color: _accent),
+              const SizedBox(width: 3),
+              Icon(Icons.expand_more_rounded, size: 15, color: p.fg),
             ],
           ],
         ),

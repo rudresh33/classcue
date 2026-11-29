@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -121,98 +122,92 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
 
-    return MobileShellFrame(
-      child: Scaffold(
-        backgroundColor: AppTheme.surfaceTint,
-        body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 28),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SizedBox(height: 8),
-                // Brand mark
-                Center(
-                  child: Container(
-                    width: 60,
-                    height: 60,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF3730A3), Color(0xFF4F46E5)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppTheme.primaryIndigo.withValues(alpha: 0.25),
-                          blurRadius: 16,
-                          offset: const Offset(0, 6),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.systemUiOverlayStyle,
+      child: MobileShellFrame(
+        child: Scaffold(
+          backgroundColor: AppTheme.warmIvory,
+          body: SafeArea(
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 8),
+                  // KYUJUSAN 93 editorial crest
+                  const Center(
+                    child: BrandLogo(
+                      size: 84,
+                      borderRadius: 20,
+                      padding: 6,
+                      showShadow: true,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'ClassCue',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 27,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.inkPrimary,
+                      letterSpacing: -0.6,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'by KYUJUSAN 93 · Goa Business School, Goa University',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.inkMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Sign In / Create Account toggle
+                  SegmentedButton<_AuthMode>(
+                    segments: const [
+                      ButtonSegment(
+                        value: _AuthMode.signIn,
+                        label: Text(
+                          'Sign In',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.event_available_rounded,
-                      color: Colors.white,
-                      size: 32,
-                    ),
+                        icon: Icon(Icons.login_rounded, size: 16),
+                      ),
+                      ButtonSegment(
+                        value: _AuthMode.signUp,
+                        label: Text(
+                          'Create Account',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        icon: Icon(Icons.person_add_outlined, size: 16),
+                      ),
+                    ],
+                    selected: {_mode},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (sel) => _switchMode(sel.first),
                   ),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'ClassCue',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 27,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.inkPrimary,
-                    letterSpacing: -0.6,
+                  const SizedBox(height: 16),
+
+                  if (_pendingConfirmationEmail != null)
+                    _buildConfirmationCard()
+                  else
+                    _buildAuthFormCard(auth),
+
+                  const SizedBox(height: 20),
+                  const Text(
+                    'IMC-704 · Design Thinking & Data-Driven App Development',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 11.5, color: AppTheme.inkMuted),
                   ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'by KYUJUSAN 93 · Goa Business School, Goa University',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.inkMuted,
-                  ),
-                ),
-                const SizedBox(height: 20),
-
-                // Sign In / Create Account toggle
-                SegmentedButton<_AuthMode>(
-                  segments: const [
-                    ButtonSegment(
-                      value: _AuthMode.signIn,
-                      label: Text('Sign In'),
-                      icon: Icon(Icons.login_rounded, size: 17),
-                    ),
-                    ButtonSegment(
-                      value: _AuthMode.signUp,
-                      label: Text('Create Account'),
-                      icon: Icon(Icons.person_add_outlined, size: 17),
-                    ),
-                  ],
-                  selected: {_mode},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (sel) => _switchMode(sel.first),
-                ),
-                const SizedBox(height: 16),
-
-                if (_pendingConfirmationEmail != null)
-                  _buildConfirmationCard()
-                else
-                  _buildAuthFormCard(auth),
-
-                const SizedBox(height: 20),
-                const Text(
-                  'IMC-704 · Design Thinking & Data-Driven App Development',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11.5, color: AppTheme.inkMuted),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -259,7 +254,7 @@ class _LoginScreenState extends State<LoginScreen> {
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 13,
-                color: AppTheme.secondarySlate,
+                color: AppTheme.inkSecondary,
                 height: 1.4,
               ),
             ),

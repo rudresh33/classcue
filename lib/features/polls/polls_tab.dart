@@ -154,7 +154,7 @@ class _PollsTabState extends State<PollsTab> {
         RefreshIndicator(
           onRefresh: () => pollsProvider.refreshAll(),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
             children: [
               SegmentedButton<bool>(
                 segments: [
@@ -227,8 +227,8 @@ class _PollsTabState extends State<PollsTab> {
             bottom: 16,
             child: FloatingActionButton.extended(
               onPressed: _openCreatePoll,
-              backgroundColor: AppTheme.primaryIndigo,
-              foregroundColor: Colors.white,
+              backgroundColor: AppTheme.inkPrimary,
+              foregroundColor: AppTheme.pureWhite,
               icon: const Icon(Icons.add_rounded),
               label: const Text('New Poll'),
             ),
@@ -310,7 +310,7 @@ class _PollCard extends StatelessWidget {
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
-                          color: AppTheme.primaryIndigo,
+                          color: AppTheme.champagneGoldDark,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -358,7 +358,7 @@ class _PollCard extends StatelessWidget {
               style: const TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
-                color: AppTheme.secondarySlate,
+                color: AppTheme.inkSecondary,
               ),
             ),
 
@@ -402,9 +402,12 @@ class _PollCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: AppTheme.pendingStyle.border),
                 ),
-                child: const Text(
+                child: Text(
                   'This lecture session was modified after this poll was created. Close as fallback and create a fresh poll if needed.',
-                  style: TextStyle(fontSize: 11.5, color: Color(0xFF92400E)),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: AppTheme.pendingStyle.foreground,
+                  ),
                 ),
               ),
             ],
@@ -429,14 +432,14 @@ class _PollCard extends StatelessWidget {
                       color: opt.isSelected
                           ? AppTheme.rescheduledStyle.background
                           : opt.votedByMe
-                          ? const Color(0xFFEEF2FF)
-                          : AppTheme.surfaceTint,
+                          ? AppTheme.champagneGoldSoft
+                          : AppTheme.warmIvory,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: opt.isSelected
                             ? AppTheme.rescheduledStyle.border
                             : opt.votedByMe
-                            ? AppTheme.primaryIndigo
+                            ? AppTheme.champagneGold
                             : AppTheme.cardBorder,
                         width: (opt.votedByMe || opt.isSelected) ? 1.4 : 1,
                       ),
@@ -460,7 +463,7 @@ class _PollCard extends StatelessWidget {
                                     : Icons.radio_button_unchecked_rounded,
                                 size: 16,
                                 color: opt.votedByMe
-                                    ? AppTheme.primaryIndigo
+                                    ? AppTheme.champagneGoldDark
                                     : AppTheme.inkMuted,
                               ),
                             if (opt.isSelected ||
@@ -480,6 +483,7 @@ class _PollCard extends StatelessWidget {
                                 ),
                               ),
                             ),
+                            const SizedBox(width: 6),
                             Text(
                               '${opt.voteCount} (${(pct * 100).round()}%)',
                               style: const TextStyle(
@@ -491,7 +495,10 @@ class _PollCard extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 3),
-                        Row(
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 2,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
                               room?.displayLabel ?? 'Same room as original',
@@ -500,19 +507,16 @@ class _PollCard extends StatelessWidget {
                                 color: AppTheme.inkMuted,
                               ),
                             ),
-                            if (opt.votedByMe) ...[
-                              const SizedBox(width: 8),
+                            if (opt.votedByMe)
                               const Text(
                                 '· Your vote',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w700,
-                                  color: AppTheme.primaryIndigo,
+                                  color: AppTheme.champagneGoldDark,
                                 ),
                               ),
-                            ],
-                            if (opt.isSelected) ...[
-                              const SizedBox(width: 8),
+                            if (opt.isSelected)
                               Text(
                                 '· Confirmed Winner',
                                 style: TextStyle(
@@ -521,7 +525,6 @@ class _PollCard extends StatelessWidget {
                                   color: AppTheme.rescheduledStyle.foreground,
                                 ),
                               ),
-                            ],
                           ],
                         ),
                         const SizedBox(height: 6),
@@ -533,7 +536,7 @@ class _PollCard extends StatelessWidget {
                             backgroundColor: AppTheme.cardBorder,
                             color: opt.isSelected
                                 ? AppTheme.rescheduledStyle.foreground
-                                : AppTheme.primaryIndigo,
+                                : AppTheme.inkPrimary,
                           ),
                         ),
                       ],
@@ -652,11 +655,13 @@ class _ConfirmPollOptionDialogState extends State<_ConfirmPollOptionDialog> {
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: isChosen
-                        ? AppTheme.primaryIndigo
+                        ? AppTheme.champagneGold
                         : AppTheme.cardBorder,
                     width: isChosen ? 1.5 : 1,
                   ),
-                  color: isChosen ? const Color(0xFFEEF2FF) : Colors.white,
+                  color: isChosen
+                      ? AppTheme.champagneGoldSoft
+                      : AppTheme.pureWhite,
                 ),
                 child: ListTile(
                   dense: true,
@@ -664,9 +669,7 @@ class _ConfirmPollOptionDialogState extends State<_ConfirmPollOptionDialog> {
                     isChosen
                         ? Icons.radio_button_checked_rounded
                         : Icons.radio_button_off_rounded,
-                    color: isChosen
-                        ? AppTheme.primaryIndigo
-                        : AppTheme.inkMuted,
+                    color: isChosen ? AppTheme.inkPrimary : AppTheme.inkMuted,
                   ),
                   title: Text(
                     DateTimeUtils.formatSlotSummary(

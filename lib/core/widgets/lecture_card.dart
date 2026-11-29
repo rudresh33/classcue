@@ -38,13 +38,14 @@ class LectureCard extends StatelessWidget {
     final coveringCourse = service.courseById(session.coveringCourseId);
     final room = service.roomById(session.roomId);
     final originalRoom = service.roomById(session.originalRoomId);
-    final faculty = service.facultyById(session.facultyId);
     final coveringFaculty = service.facultyById(session.coveringFacultyId);
 
     final bool isCancelledForCohort = service.isCoveredByOtherCohortForUser(
       session,
       viewerProfile,
     );
+    final bool isUnenrolledElectiveCover = service
+        .isCoveredByUnenrolledElectiveForUser(session, viewerProfile);
     final bool isCourseAwareCovered =
         session.isCovered &&
         session.coveringCourseId != null &&
@@ -92,61 +93,61 @@ class LectureCard extends StatelessWidget {
         : '${DateTimeUtils.formatSlotSummary(session.originalDate!, session.originalStartTime!, session.originalEndTime!)}${session.isRoomChanged && originalRoom != null ? ' · ${originalRoom.roomNumber}' : ''}';
 
     final String instructorLabel = isCancelledForCohort
-        ? (faculty?.displayLabel ?? 'Assigned Faculty')
+        ? service.facultyDisplayLabel(session.facultyId)
         : isCourseAwareCovered && coveringFaculty != null
         ? coveringFaculty.displayLabel
         : coveringFaculty != null
         ? 'Covered by ${coveringFaculty.fullName}'
-        : (faculty?.displayLabel ?? 'Assigned Faculty');
+        : service.facultyDisplayLabel(session.facultyId);
 
     final essentialPills = <Widget>[
       if (session.batch != 'ALL')
         InfoPill(
           label: 'Batch ${session.batch}',
           icon: Icons.science_outlined,
-          foreground: const Color(0xFF0F766E),
-          background: const Color(0xFFCCFBF1),
-          border: const Color(0xFF5EEAD4),
+          foreground: AppTheme.coveredStyle.foreground,
+          background: AppTheme.coveredStyle.background,
+          border: AppTheme.coveredStyle.border,
         ),
       if (showPartialCoverBadge)
         InfoPill(
           label: partialCoverLabel,
           icon: Icons.pie_chart_outline_rounded,
-          foreground: const Color(0xFF0F766E),
-          background: const Color(0xFFCCFBF1),
-          border: const Color(0xFF5EEAD4),
+          foreground: AppTheme.coveredStyle.foreground,
+          background: AppTheme.coveredStyle.background,
+          border: AppTheme.coveredStyle.border,
         ),
       if (session.isPermanent)
         const InfoPill(
           label: 'Permanent',
           icon: Icons.repeat_rounded,
-          foreground: Color(0xFF7C2D12),
-          background: Color(0xFFFFEDD5),
-          border: Color(0xFFFDBA74),
+          foreground: AppTheme.warmTerracotta,
+          background: AppTheme.warmTerracottaSoft,
+          border: AppTheme.warmTerracottaBorder,
         ),
       if (session.isRoomChanged)
-        const InfoPill(
+        InfoPill(
           label: 'Room Changed',
           icon: Icons.swap_horiz_rounded,
-          foreground: Color(0xFFB45309),
-          background: Color(0xFFFEF3C7),
-          border: Color(0xFFFCD34D),
+          foreground: AppTheme.pendingStyle.foreground,
+          background: AppTheme.pendingStyle.background,
+          border: AppTheme.pendingStyle.border,
         ),
       if (session.isOpenForCoverage)
-        const InfoPill(
+        InfoPill(
           label: 'Open for Coverage',
           icon: Icons.volunteer_activism_outlined,
-          foreground: Color(0xFF6D28D9),
-          background: Color(0xFFEDE9FE),
-          border: Color(0xFFC4B5FD),
+          foreground: AppTheme.coveredStyle.foreground,
+          background: AppTheme.coveredStyle.background,
+          border: AppTheme.coveredStyle.border,
         ),
       if (sharedLabel.isNotEmpty)
         InfoPill(
           label: sharedLabel,
           icon: Icons.groups_outlined,
-          foreground: const Color(0xFF4338CA),
-          background: const Color(0xFFEEF2FF),
-          border: const Color(0xFFC7D2FE),
+          foreground: AppTheme.champagneGoldDark,
+          background: AppTheme.champagneGoldSoft,
+          border: AppTheme.champagneGoldBorder,
         ),
       ...extraPills,
     ];
@@ -178,8 +179,8 @@ class LectureCard extends StatelessWidget {
                             fontWeight: FontWeight.w800,
                             color: isCourseAwareCovered
                                 ? AppTheme.coveredStyle.foreground
-                                : AppTheme.primaryIndigo,
-                            letterSpacing: 0.3,
+                                : AppTheme.champagneGoldDark,
+                            letterSpacing: 0.4,
                           ),
                         ),
                         const SizedBox(height: 1),
@@ -208,9 +209,11 @@ class LectureCard extends StatelessWidget {
 
               if (isCancelledForCohort) ...[
                 const SizedBox(height: 4),
-                const Text(
-                  'Cancelled for your cohort · Slot taken by another cohort',
-                  style: TextStyle(
+                Text(
+                  isUnenrolledElectiveCover
+                      ? 'Cancelled for you · Slot taken by another elective'
+                      : 'Cancelled for your cohort · Slot taken by another cohort',
+                  style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
                     color: AppTheme.inkMuted,
@@ -257,7 +260,7 @@ class LectureCard extends StatelessWidget {
                         size: 14,
                         color: hasInlineOriginalDiff
                             ? AppTheme.rescheduledStyle.foreground
-                            : AppTheme.secondarySlate,
+                            : AppTheme.inkSecondary,
                       ),
                       const SizedBox(width: 4),
                       Text(
@@ -266,7 +269,7 @@ class LectureCard extends StatelessWidget {
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                           color: hasInlineOriginalDiff
-                              ? const Color(0xFF1E3A8A)
+                              ? AppTheme.rescheduledStyle.foreground
                               : AppTheme.inkPrimary,
                         ),
                       ),
@@ -282,7 +285,7 @@ class LectureCard extends StatelessWidget {
                         size: 14,
                         color: session.isRoomChanged
                             ? AppTheme.pendingStyle.foreground
-                            : AppTheme.secondarySlate,
+                            : AppTheme.inkSecondary,
                       ),
                       const SizedBox(width: 3),
                       Text(
@@ -317,10 +320,14 @@ class LectureCard extends StatelessWidget {
                   Icon(
                     isCourseAwareCovered
                         ? Icons.person_add_alt_1_rounded
+                        : session.isFacultyTba && !isCancelledForCohort
+                        ? Icons.person_off_outlined
                         : Icons.person_outline_rounded,
                     size: 14,
                     color: isCourseAwareCovered
                         ? AppTheme.coveredStyle.foreground
+                        : session.isFacultyTba && !isCancelledForCohort
+                        ? AppTheme.pendingStyle.foreground
                         : AppTheme.inkMuted,
                   ),
                   const SizedBox(width: 5),
@@ -358,7 +365,7 @@ class LectureCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 11.5,
-                    color: AppTheme.secondarySlate,
+                    color: AppTheme.inkSecondary,
                     fontStyle: FontStyle.italic,
                     height: 1.3,
                   ),

@@ -409,6 +409,12 @@ class _OpenSlotsTabState extends State<OpenSlotsTab> {
                             children: [
                               Expanded(
                                 child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 10,
+                                    ),
+                                  ),
                                   onPressed: () async {
                                     final picked = await showTimePicker(
                                       context: ctx,
@@ -422,17 +428,25 @@ class _OpenSlotsTabState extends State<OpenSlotsTab> {
                                   },
                                   icon: const Icon(
                                     Icons.schedule_rounded,
-                                    size: 15,
+                                    size: 14,
                                   ),
                                   label: Text(
                                     'Start ${DateTimeUtils.formatTimeOfDay(customStart)}',
-                                    style: const TextStyle(fontSize: 12),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 11.5),
                                   ),
                                 ),
                               ),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 10,
+                                    ),
+                                  ),
                                   onPressed: () async {
                                     final picked = await showTimePicker(
                                       context: ctx,
@@ -444,11 +458,13 @@ class _OpenSlotsTabState extends State<OpenSlotsTab> {
                                   },
                                   icon: const Icon(
                                     Icons.schedule_rounded,
-                                    size: 15,
+                                    size: 14,
                                   ),
                                   label: Text(
                                     'End ${DateTimeUtils.formatTimeOfDay(customEnd)}',
-                                    style: const TextStyle(fontSize: 12),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 11.5),
                                   ),
                                 ),
                               ),
@@ -474,28 +490,28 @@ class _OpenSlotsTabState extends State<OpenSlotsTab> {
                               vertical: 8,
                             ),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFCCFBF1),
+                              color: AppTheme.coveredStyle.background,
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
-                                color: const Color(0xFF5EEAD4),
+                                color: AppTheme.coveredStyle.border,
                               ),
                             ),
-                            child: const Row(
+                            child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Icon(
                                   Icons.info_outline_rounded,
                                   size: 15,
-                                  color: Color(0xFF0F766E),
+                                  color: AppTheme.coveredStyle.foreground,
                                 ),
-                                SizedBox(width: 6),
+                                const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
                                     'Only your chosen window will be booked; the remaining time stays free for rescheduling.',
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w600,
-                                      color: Color(0xFF0F766E),
+                                      color: AppTheme.coveredStyle.foreground,
                                       height: 1.35,
                                     ),
                                   ),

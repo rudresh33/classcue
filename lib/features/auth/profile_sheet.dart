@@ -80,14 +80,16 @@ class _ProfileSheetState extends State<ProfileSheet> {
 
     return SafeArea(
       top: false,
+      bottom: false,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           20,
           14,
           20,
-          20 + MediaQuery.viewInsetsOf(context).bottom,
+          AppTheme.sheetBottomPadding(context, extra: 20),
         ),
         child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -105,11 +107,15 @@ class _ProfileSheetState extends State<ProfileSheet> {
               const SizedBox(height: 16),
               Row(
                 children: [
-                  CircleAvatar(
-                    radius: 22,
-                    backgroundColor: AppTheme.primaryIndigo.withValues(
-                      alpha: 0.12,
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: AppTheme.champagneGoldSoft,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppTheme.champagneGoldBorder),
                     ),
+                    alignment: Alignment.center,
                     child: Text(
                       profile.fullName.isNotEmpty
                           ? profile.fullName[0].toUpperCase()
@@ -117,7 +123,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
                       style: const TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 18,
-                        color: AppTheme.primaryIndigo,
+                        color: AppTheme.inkPrimary,
                       ),
                     ),
                   ),
@@ -128,6 +134,8 @@ class _ProfileSheetState extends State<ProfileSheet> {
                       children: [
                         Text(
                           profile.fullName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
@@ -136,6 +144,8 @@ class _ProfileSheetState extends State<ProfileSheet> {
                         ),
                         Text(
                           profile.email,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 12.5,
                             color: AppTheme.inkMuted,
@@ -144,7 +154,11 @@ class _ProfileSheetState extends State<ProfileSheet> {
                       ],
                     ),
                   ),
-                  RoleBadge(profile: profile, cohort: cohort),
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 145),
+                    child: RoleBadge(profile: profile, cohort: cohort),
+                  ),
                 ],
               ),
               const SizedBox(height: 14),
@@ -263,6 +277,27 @@ class _ProfileSheetState extends State<ProfileSheet> {
                   foregroundColor: AppTheme.cancelledStyle.foreground,
                   side: BorderSide(color: AppTheme.cancelledStyle.border),
                 ),
+              ),
+              const SizedBox(height: 16),
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  BrandLogo(size: 20, borderRadius: 5, padding: 2),
+                  SizedBox(width: 7),
+                  Flexible(
+                    child: Text(
+                      'ClassCue · KYUJUSAN 93',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.inkMuted,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

@@ -22,19 +22,22 @@ class MobileShellFrame extends StatelessWidget {
           return child;
         }
         return Container(
-          color: const Color(0xFFE2E8F0),
+          color: AppTheme.warmSubSurface,
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: maxPhoneWidth),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: AppTheme.surfaceTint,
+                color: AppTheme.warmIvory,
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: const Color(0xFFCBD5E1), width: 1.2),
+                border: Border.all(
+                  color: AppTheme.warmBorderStrong,
+                  width: 1.2,
+                ),
                 boxShadow: const [
                   BoxShadow(
-                    color: Color(0x1F0F172A),
+                    color: Color(0x18242321),
                     blurRadius: 28,
                     offset: Offset(0, 12),
                   ),

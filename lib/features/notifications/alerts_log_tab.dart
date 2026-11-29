@@ -61,17 +61,31 @@ class _AlertsLogTabState extends State<AlertsLogTab> {
                   provider.unreadCount > 0
                       ? 'Notifications (${provider.unreadCount})'
                       : 'Notifications',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12.5),
                 ),
-                icon: const Icon(Icons.notifications_outlined, size: 17),
+                icon: const Icon(Icons.notifications_outlined, size: 16),
               ),
               const ButtonSegment(
                 value: _AlertsSection.changeLog,
-                label: Text('Change Log'),
-                icon: Icon(Icons.history_rounded, size: 17),
+                label: Text(
+                  'Change Log',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5),
+                ),
+                icon: Icon(Icons.history_rounded, size: 16),
               ),
             ],
             selected: {_section},
             showSelectedIcon: false,
+            style: const ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              ),
+            ),
             onSelectionChanged: (sel) => setState(() => _section = sel.first),
           ),
           const SizedBox(height: 12),
@@ -87,7 +101,7 @@ class _AlertsLogTabState extends State<AlertsLogTab> {
                       style: const TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
-                        color: AppTheme.primaryIndigo,
+                        color: AppTheme.champagneGoldDark,
                       ),
                     ),
                     const Spacer(),
@@ -218,11 +232,11 @@ class _NotificationTile extends StatelessWidget {
       case 'room_change':
         return AppTheme.pendingStyle.foreground;
       case 'poll':
-        return AppTheme.primaryIndigo;
+        return AppTheme.champagneGoldDark;
       case 'coverage_open':
         return AppTheme.coveredStyle.foreground;
       default:
-        return AppTheme.secondarySlate;
+        return AppTheme.inkSecondary;
     }
   }
 
@@ -231,7 +245,13 @@ class _NotificationTile extends StatelessWidget {
     final unread = !notification.isRead;
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      color: unread ? const Color(0xFFF5F7FF) : Colors.white,
+      color: unread ? AppTheme.champagneGoldSoft : AppTheme.pureWhite,
+      shape: unread
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: const BorderSide(color: AppTheme.champagneGoldBorder),
+            )
+          : null,
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
         onTap: onTap,
@@ -273,7 +293,7 @@ class _NotificationTile extends StatelessWidget {
                             height: 8,
                             margin: const EdgeInsets.only(left: 6),
                             decoration: const BoxDecoration(
-                              color: AppTheme.primaryIndigo,
+                              color: AppTheme.champagneGoldDark,
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -284,7 +304,7 @@ class _NotificationTile extends StatelessWidget {
                       notification.body,
                       style: const TextStyle(
                         fontSize: 12.5,
-                        color: AppTheme.secondarySlate,
+                        color: AppTheme.inkSecondary,
                         height: 1.35,
                       ),
                     ),
@@ -335,39 +355,49 @@ class _HistoryCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                InfoPill(
-                  label: entry.actionLabel,
-                  foreground: entry.actionType == 'cancel'
-                      ? AppTheme.cancelledStyle.foreground
-                      : entry.isUndo
-                      ? AppTheme.pendingStyle.foreground
-                      : AppTheme.primaryIndigo,
-                  background: entry.actionType == 'cancel'
-                      ? AppTheme.cancelledStyle.background
-                      : entry.isUndo
-                      ? AppTheme.pendingStyle.background
-                      : const Color(0xFFEEF2FF),
-                  border: entry.actionType == 'cancel'
-                      ? AppTheme.cancelledStyle.border
-                      : entry.isUndo
-                      ? AppTheme.pendingStyle.border
-                      : const Color(0xFFC7D2FE),
-                ),
-                if (entry.isUndone) ...[
-                  const SizedBox(width: 6),
-                  const InfoPill(label: 'Reverted'),
-                ],
-                const Spacer(),
-                Text(
-                  DateTimeUtils.formatTimestampIst(entry.createdAt),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppTheme.inkMuted,
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      InfoPill(
+                        label: entry.actionLabel,
+                        foreground: entry.actionType == 'cancel'
+                            ? AppTheme.cancelledStyle.foreground
+                            : entry.isUndo
+                            ? AppTheme.pendingStyle.foreground
+                            : AppTheme.champagneGoldDark,
+                        background: entry.actionType == 'cancel'
+                            ? AppTheme.cancelledStyle.background
+                            : entry.isUndo
+                            ? AppTheme.pendingStyle.background
+                            : AppTheme.champagneGoldSoft,
+                        border: entry.actionType == 'cancel'
+                            ? AppTheme.cancelledStyle.border
+                            : entry.isUndo
+                            ? AppTheme.pendingStyle.border
+                            : AppTheme.champagneGoldBorder,
+                      ),
+                      if (entry.isUndone) const InfoPill(label: 'Reverted'),
+                    ],
                   ),
-                ),
-              ],
+                  Text(
+                    DateTimeUtils.formatTimestampIst(entry.createdAt),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppTheme.inkMuted,
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 7),
             Text(
@@ -386,7 +416,7 @@ class _HistoryCard extends StatelessWidget {
               '${newRoom != null ? ' · $newRoom' : ''}',
               style: const TextStyle(
                 fontSize: 12,
-                color: AppTheme.secondarySlate,
+                color: AppTheme.inkSecondary,
               ),
             ),
             if (entry.reason != null && entry.reason!.trim().isNotEmpty) ...[

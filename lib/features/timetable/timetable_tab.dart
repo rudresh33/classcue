@@ -308,7 +308,7 @@ class _LastUpdatedBar extends StatelessWidget {
             const Icon(
               Icons.history_rounded,
               size: 15,
-              color: AppTheme.primaryIndigo,
+              color: AppTheme.champagneGoldDark,
             ),
             const SizedBox(width: 7),
             Expanded(
@@ -330,13 +330,13 @@ class _LastUpdatedBar extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
-                  color: AppTheme.primaryIndigo,
+                  color: AppTheme.champagneGoldDark,
                 ),
               ),
               const Icon(
                 Icons.chevron_right_rounded,
                 size: 16,
-                color: AppTheme.primaryIndigo,
+                color: AppTheme.champagneGoldDark,
               ),
             ],
           ],
@@ -420,16 +420,16 @@ class _ElectivePickerPromptCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFEEF2FF),
+        color: AppTheme.champagneGoldSoft,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFC7D2FE)),
+        border: Border.all(color: AppTheme.champagneGoldBorder),
       ),
       child: Row(
         children: [
           const Icon(
             Icons.tune_rounded,
             size: 19,
-            color: AppTheme.primaryIndigo,
+            color: AppTheme.champagneGoldDark,
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -449,7 +449,7 @@ class _ElectivePickerPromptCard extends StatelessWidget {
                   '$electiveCount cohort ${electiveCount == 1 ? 'elective is' : 'electives are'} shown. Select yours to filter your timetable.',
                   style: const TextStyle(
                     fontSize: 11.5,
-                    color: AppTheme.secondarySlate,
+                    color: AppTheme.inkSecondary,
                     height: 1.3,
                   ),
                 ),
@@ -457,7 +457,7 @@ class _ElectivePickerPromptCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          FilledButton.tonal(
+          FilledButton(
             onPressed: onSelectElectives,
             style: FilledButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -549,11 +549,14 @@ class _CommuteSnapshotCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xFF312E81), Color(0xFF4338CA)],
+          colors: [AppTheme.inkPrimary, Color(0xFF33312D)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppTheme.champagneGold.withValues(alpha: 0.45),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -562,14 +565,14 @@ class _CommuteSnapshotCard extends StatelessWidget {
             children: [
               const Icon(
                 Icons.directions_bus_outlined,
-                color: Colors.white,
+                color: AppTheme.champagneGold,
                 size: 16,
               ),
               const SizedBox(width: 6),
               const Text(
                 'Today',
                 style: TextStyle(
-                  color: Colors.white70,
+                  color: Color(0xFFD6CFC2),
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
@@ -578,7 +581,7 @@ class _CommuteSnapshotCard extends StatelessWidget {
               Text(
                 '$activeCount/${todaySessions.length} active',
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: AppTheme.warmIvory,
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
@@ -592,8 +595,8 @@ class _CommuteSnapshotCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: (todaySessions.isNotEmpty && activeCount == 0)
-                  ? const Color(0xFFFEE2E2)
-                  : Colors.white,
+                  ? const Color(0xFFFECACA)
+                  : AppTheme.pureWhite,
               fontSize: 14,
               fontWeight: FontWeight.w700,
             ),
@@ -605,7 +608,7 @@ class _CommuteSnapshotCard extends StatelessWidget {
               style: const TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w700,
-                color: Color(0xFFFDE68A),
+                color: Color(0xFFF3D9A4),
               ),
             ),
           ],
@@ -632,9 +635,9 @@ class _NonRoutineReminderBanner extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFEEF2FF),
+        color: AppTheme.champagneGoldSoft,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFA5B4FC)),
+        border: Border.all(color: AppTheme.champagneGoldBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -644,15 +647,19 @@ class _NonRoutineReminderBanner extends StatelessWidget {
               Icon(
                 Icons.push_pin_rounded,
                 size: 15,
-                color: AppTheme.primaryIndigo,
+                color: AppTheme.champagneGoldDark,
               ),
               SizedBox(width: 6),
-              Text(
-                'Non-Routine Reminder (Next 48h)',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.primaryIndigo,
+              Expanded(
+                child: Text(
+                  'Non-Routine Reminder (Next 48h)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.champagneGoldDark,
+                  ),
                 ),
               ),
             ],
@@ -799,15 +806,15 @@ class _DaySelectorStrip extends StatelessWidget {
                 duration: const Duration(milliseconds: 160),
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
-                  color: isSelected ? AppTheme.primaryIndigo : Colors.white,
+                  color: isSelected ? AppTheme.inkPrimary : AppTheme.pureWhite,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: isSelected
-                        ? AppTheme.primaryIndigo
+                        ? AppTheme.inkPrimary
                         : (isToday
-                              ? AppTheme.primaryIndigo.withValues(alpha: 0.5)
+                              ? AppTheme.champagneGold
                               : AppTheme.cardBorder),
-                    width: isToday && !isSelected ? 1.4 : 1,
+                    width: isToday && !isSelected ? 1.5 : 1,
                   ),
                 ),
                 child: Column(
@@ -818,7 +825,7 @@ class _DaySelectorStrip extends StatelessWidget {
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
                         color: isSelected
-                            ? Colors.white.withValues(alpha: 0.85)
+                            ? const Color(0xFFD6CFC2)
                             : AppTheme.inkMuted,
                       ),
                     ),
@@ -828,7 +835,9 @@ class _DaySelectorStrip extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
-                        color: isSelected ? Colors.white : AppTheme.inkPrimary,
+                        color: isSelected
+                            ? AppTheme.pureWhite
+                            : AppTheme.inkPrimary,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -844,11 +853,11 @@ class _DaySelectorStrip extends StatelessWidget {
                                 ? Colors.transparent
                                 : hasAlert
                                 ? (isSelected
-                                      ? const Color(0xFFFDE047)
-                                      : const Color(0xFFD97706))
+                                      ? const Color(0xFFF3D9A4)
+                                      : AppTheme.pendingStyle.foreground)
                                 : (isSelected
-                                      ? Colors.white
-                                      : AppTheme.primaryIndigo),
+                                      ? AppTheme.champagneGold
+                                      : AppTheme.champagneGoldDark),
                           ),
                         ),
                       ],

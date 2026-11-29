@@ -402,23 +402,49 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
             segments: const [
               ButtonSegment(
                 value: _AdminSection.rollover,
-                label: Text('Rollover', style: TextStyle(fontSize: 11.5)),
+                label: Text(
+                  'Rollover',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5),
+                ),
               ),
               ButtonSegment(
                 value: _AdminSection.faculty,
-                label: Text('Faculty', style: TextStyle(fontSize: 11.5)),
+                label: Text(
+                  'Faculty',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5),
+                ),
               ),
               ButtonSegment(
                 value: _AdminSection.users,
-                label: Text('Users', style: TextStyle(fontSize: 11.5)),
+                label: Text(
+                  'Users',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5),
+                ),
               ),
               ButtonSegment(
                 value: _AdminSection.maintenance,
-                label: Text('Maint.', style: TextStyle(fontSize: 11.5)),
+                label: Text(
+                  'Maint.',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5),
+                ),
               ),
             ],
             selected: {_section},
             showSelectedIcon: false,
+            style: const ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              ),
+            ),
             onSelectionChanged: (sel) {
               final next = sel.first;
               setState(() => _section = next);
@@ -505,7 +531,7 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
                 children: [
                   Icon(
                     Icons.swap_horiz_rounded,
-                    color: AppTheme.primaryIndigo,
+                    color: AppTheme.champagneGoldDark,
                     size: 20,
                   ),
                   SizedBox(width: 8),
@@ -650,9 +676,9 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFEEF2FF),
+                    color: AppTheme.champagneGoldSoft,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFC7D2FE)),
+                    border: Border.all(color: AppTheme.champagneGoldBorder),
                   ),
                   child: const Text(
                     'Future handover: outgoing faculty will remain attached to this course (non-primary) until the handover date so their current lectures remain manageable.',
@@ -827,47 +853,48 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
               dense: true,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 14,
-                vertical: 4,
+                vertical: 6,
               ),
-              title: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      u.fullName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: u.isActive
-                            ? AppTheme.inkPrimary
-                            : AppTheme.inkMuted,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  InfoPill(label: u.roleDisplayLabel),
-                  if (!u.isActive) ...[
-                    const SizedBox(width: 4),
-                    InfoPill(
-                      label: 'Inactive',
-                      foreground: AppTheme.cancelledStyle.foreground,
-                      background: AppTheme.cancelledStyle.background,
-                      border: AppTheme.cancelledStyle.border,
-                    ),
-                  ],
-                ],
+              title: Text(
+                u.fullName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: u.isActive ? AppTheme.inkPrimary : AppTheme.inkMuted,
+                ),
               ),
               subtitle: Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(
-                  '${u.email} · $scopeMeta',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppTheme.inkMuted,
-                  ),
+                padding: const EdgeInsets.only(top: 3),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${u.email} · $scopeMeta',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.inkMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Wrap(
+                      spacing: 5,
+                      runSpacing: 4,
+                      children: [
+                        InfoPill(label: u.roleDisplayLabel),
+                        if (!u.isActive)
+                          InfoPill(
+                            label: 'Inactive',
+                            foreground: AppTheme.cancelledStyle.foreground,
+                            background: AppTheme.cancelledStyle.background,
+                            border: AppTheme.cancelledStyle.border,
+                          ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
               trailing: const Icon(Icons.chevron_right_rounded, size: 20),
@@ -929,10 +956,13 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
                       child: Text(
                         c.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w700,
@@ -940,7 +970,16 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
                         ),
                       ),
                     ),
+                    const SizedBox(width: 6),
                     TextButton(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                       onPressed: () async {
                         final saved = await AdminCohortDialog.show(
                           context,
@@ -956,7 +995,10 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
                           );
                         }
                       },
-                      child: const Text('Edit / Promote'),
+                      child: const Text(
+                        'Edit / Promote',
+                        style: TextStyle(fontSize: 12.5),
+                      ),
                     ),
                   ],
                 ),
@@ -1030,7 +1072,7 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
           physics: const NeverScrollableScrollPhysics(),
           mainAxisSpacing: 10,
           crossAxisSpacing: 10,
-          childAspectRatio: 1.75,
+          childAspectRatio: 1.55,
           children: [
             _StatTile(
               label: 'Weekly Base Slots',
@@ -1069,7 +1111,7 @@ class _AdminToolsTabState extends State<AdminToolsTab> {
                 children: [
                   Icon(
                     Icons.auto_awesome_motion_rounded,
-                    color: AppTheme.primaryIndigo,
+                    color: AppTheme.champagneGoldDark,
                     size: 20,
                   ),
                   SizedBox(width: 8),
@@ -1226,7 +1268,7 @@ class _StatTile extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(icon, size: 16, color: AppTheme.primaryIndigo),
+                Icon(icon, size: 16, color: AppTheme.champagneGoldDark),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(

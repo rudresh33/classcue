@@ -29,10 +29,11 @@ class EmptyStateView extends StatelessWidget {
               width: 56,
               height: 56,
               decoration: BoxDecoration(
-                color: AppTheme.primaryIndigo.withValues(alpha: 0.08),
+                color: AppTheme.champagneGoldSoft,
                 shape: BoxShape.circle,
+                border: Border.all(color: AppTheme.champagneGoldBorder),
               ),
-              child: Icon(icon, size: 28, color: AppTheme.primaryIndigo),
+              child: Icon(icon, size: 28, color: AppTheme.champagneGoldDark),
             ),
             const SizedBox(height: 14),
             Text(

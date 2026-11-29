@@ -565,7 +565,7 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
                   children: [
                     Icon(
                       Icons.upload_file_rounded,
-                      color: AppTheme.primaryIndigo,
+                      color: AppTheme.champagneGoldDark,
                       size: 20,
                     ),
                     SizedBox(width: 8),
@@ -586,12 +586,19 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
                   segments: const [
                     ButtonSegment(
                       value: 0,
-                      label: Text('1. Scope', style: TextStyle(fontSize: 11.5)),
+                      label: Text(
+                        '1. Scope',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.5),
+                      ),
                     ),
                     ButtonSegment(
                       value: 1,
                       label: Text(
                         '2. Schedule',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 11.5),
                       ),
                     ),
@@ -599,12 +606,20 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
                       value: 2,
                       label: Text(
                         '3. Publish',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 11.5),
                       ),
                     ),
                   ],
                   selected: {_step},
                   showSelectedIcon: false,
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    padding: WidgetStatePropertyAll(
+                      EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                    ),
+                  ),
                   onSelectionChanged: (sel) =>
                       setState(() => _step = sel.first),
                 ),
@@ -768,17 +783,31 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
               segments: const [
                 ButtonSegment(
                   value: 'official',
-                  label: Text('Official'),
+                  label: Text(
+                    'Official',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   icon: Icon(Icons.verified_outlined, size: 16),
                 ),
                 ButtonSegment(
                   value: 'provisional',
-                  label: Text('Provisional'),
+                  label: Text(
+                    'Provisional',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   icon: Icon(Icons.pending_actions_rounded, size: 16),
                 ),
               ],
               selected: {_timetableStatus},
               showSelectedIcon: false,
+              style: const ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                padding: WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                ),
+              ),
               onSelectionChanged: (sel) {
                 setState(() => _timetableStatus = sel.first);
                 _invalidateDryRunIfDirty();
@@ -910,17 +939,33 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
                   segments: const [
                     ButtonSegment(
                       value: _ScheduleEntryMode.visualBuilder,
-                      label: Text('Visual Builder'),
-                      icon: Icon(Icons.grid_view_rounded, size: 16),
+                      label: Text(
+                        'Visual Builder',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5),
+                      ),
+                      icon: Icon(Icons.grid_view_rounded, size: 15),
                     ),
                     ButtonSegment(
                       value: _ScheduleEntryMode.pasteCsv,
-                      label: Text('Paste CSV'),
-                      icon: Icon(Icons.code_rounded, size: 16),
+                      label: Text(
+                        'Paste CSV',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5),
+                      ),
+                      icon: Icon(Icons.code_rounded, size: 15),
                     ),
                   ],
                   selected: {_entryMode},
                   showSelectedIcon: false,
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    padding: WidgetStatePropertyAll(
+                      EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    ),
+                  ),
                   onSelectionChanged: (sel) {
                     setState(() => _entryMode = sel.first);
                     _invalidateDryRunIfDirty();
@@ -1028,9 +1073,15 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
             ),
             const SizedBox(width: 8),
             FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 10,
+                ),
+              ),
               onPressed: _openNewCourseDialog,
               icon: const Icon(Icons.add_rounded, size: 16),
-              label: const Text('New Course'),
+              label: const Text('New Course', style: TextStyle(fontSize: 12.5)),
             ),
           ],
         ),
@@ -1127,6 +1178,12 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
           children: [
             Expanded(
               child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 11,
+                  ),
+                ),
                 onPressed: () async {
                   final picked = await showTimePicker(
                     context: context,
@@ -1137,6 +1194,8 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
                 icon: const Icon(Icons.schedule_rounded, size: 15),
                 label: Text(
                   'Start ${DateTimeUtils.formatTimeOfDay(_draftStart)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12),
                 ),
               ),
@@ -1144,6 +1203,12 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
             const SizedBox(width: 8),
             Expanded(
               child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 11,
+                  ),
+                ),
                 onPressed: () async {
                   final picked = await showTimePicker(
                     context: context,
@@ -1154,6 +1219,8 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
                 icon: const Icon(Icons.schedule_rounded, size: 15),
                 label: Text(
                   'End ${DateTimeUtils.formatTimeOfDay(_draftEnd)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12),
                 ),
               ),
@@ -1218,19 +1285,23 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
               child: DropdownButtonFormField<String>(
                 key: ValueKey('builder_type_$_draftSessionType'),
                 initialValue: _draftSessionType,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Session Type',
                   isDense: true,
                 ),
                 items: const [
-                  DropdownMenuItem(value: 'theory', child: Text('Theory')),
+                  DropdownMenuItem(
+                    value: 'theory',
+                    child: Text('Theory', overflow: TextOverflow.ellipsis),
+                  ),
                   DropdownMenuItem(
                     value: 'practical',
-                    child: Text('Practical'),
+                    child: Text('Practical', overflow: TextOverflow.ellipsis),
                   ),
                   DropdownMenuItem(
                     value: 'mentoring',
-                    child: Text('Mentoring'),
+                    child: Text('Mentoring', overflow: TextOverflow.ellipsis),
                   ),
                 ],
                 onChanged: (v) {
@@ -1243,6 +1314,7 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
               child: DropdownButtonFormField<String>(
                 key: ValueKey('builder_batch_$_draftBatch'),
                 initialValue: _draftBatch,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Batch',
                   isDense: true,
@@ -1349,12 +1421,12 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: _editingSlotIndex == i
-                    ? const Color(0xFFEEF2FF)
-                    : AppTheme.surfaceTint,
+                    ? AppTheme.champagneGoldSoft
+                    : AppTheme.warmIvory,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: _editingSlotIndex == i
-                      ? AppTheme.primaryIndigo
+                      ? AppTheme.champagneGold
                       : AppTheme.cardBorder,
                 ),
               ),
@@ -1396,7 +1468,7 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
                     '${s.day} ${s.startTime}–${s.endTime} · Room ${s.roomNumber} · ${s.cohortCodes.join(';')}',
                     style: const TextStyle(
                       fontSize: 12,
-                      color: AppTheme.secondarySlate,
+                      color: AppTheme.inkSecondary,
                     ),
                   ),
                   const SizedBox(height: 5),
@@ -1472,27 +1544,42 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
                 children: [
                   ActionChip(
                     avatar: const Icon(Icons.copy_rounded, size: 14),
-                    label: Text(
-                      'Cohorts: $cohortCodes',
-                      style: const TextStyle(fontSize: 11),
+                    label: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 220),
+                      child: Text(
+                        'Cohorts: $cohortCodes',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11),
+                      ),
                     ),
                     onPressed: () =>
                         _copyCodesToClipboard('cohort codes', cohortCodes),
                   ),
                   ActionChip(
                     avatar: const Icon(Icons.copy_rounded, size: 14),
-                    label: Text(
-                      'Rooms: $roomCodes',
-                      style: const TextStyle(fontSize: 11),
+                    label: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 220),
+                      child: Text(
+                        'Rooms: $roomCodes',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11),
+                      ),
                     ),
                     onPressed: () =>
                         _copyCodesToClipboard('room numbers', roomCodes),
                   ),
                   ActionChip(
                     avatar: const Icon(Icons.copy_rounded, size: 14),
-                    label: Text(
-                      'Faculty: $facCodes',
-                      style: const TextStyle(fontSize: 11),
+                    label: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 220),
+                      child: Text(
+                        'Faculty: $facCodes',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11),
+                      ),
                     ),
                     onPressed: () =>
                         _copyCodesToClipboard('faculty codes', facCodes),
@@ -1797,9 +1884,9 @@ class _AdminRolloverSectionState extends State<AdminRolloverSection> {
                       padding: const EdgeInsets.only(bottom: 3),
                       child: Text(
                         '• $w',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
-                          color: Color(0xFF92400E),
+                          color: AppTheme.pendingStyle.foreground,
                           height: 1.35,
                         ),
                       ),

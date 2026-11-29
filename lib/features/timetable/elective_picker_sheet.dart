@@ -102,6 +102,7 @@ class _ElectivePickerSheetState extends State<ElectivePickerSheet> {
 
     return SafeArea(
       top: false,
+      bottom: false,
       child: DraggableScrollableSheet(
         initialChildSize: 0.72,
         minChildSize: 0.45,
@@ -201,12 +202,12 @@ class _ElectivePickerSheetState extends State<ElectivePickerSheet> {
                           return Container(
                             decoration: BoxDecoration(
                               color: checked
-                                  ? const Color(0xFFEEF2FF)
-                                  : Colors.white,
+                                  ? AppTheme.champagneGoldSoft
+                                  : AppTheme.pureWhite,
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: checked
-                                    ? AppTheme.primaryIndigo
+                                    ? AppTheme.champagneGold
                                     : AppTheme.cardBorder,
                                 width: checked ? 1.4 : 1,
                               ),
@@ -249,7 +250,7 @@ class _ElectivePickerSheetState extends State<ElectivePickerSheet> {
                                           : 'Weekly slots not scheduled yet',
                                       style: const TextStyle(
                                         fontSize: 12,
-                                        color: AppTheme.secondarySlate,
+                                        color: AppTheme.inkSecondary,
                                       ),
                                     ),
                                     if (opt.hasLab ||
@@ -320,7 +321,12 @@ class _ElectivePickerSheetState extends State<ElectivePickerSheet> {
                 ),
               const Divider(height: 1),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  10,
+                  16,
+                  AppTheme.sheetBottomPadding(context, extra: 14),
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

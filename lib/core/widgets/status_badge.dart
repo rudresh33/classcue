@@ -74,9 +74,9 @@ class InfoPill extends StatelessWidget {
     super.key,
     required this.label,
     this.icon,
-    this.foreground = AppTheme.secondarySlate,
-    this.background = const Color(0xFFF1F5F9),
-    this.border = const Color(0xFFCBD5E1),
+    this.foreground = AppTheme.inkSecondary,
+    this.background = AppTheme.warmSubSurface,
+    this.border = AppTheme.cardBorder,
   });
 
   final String label;

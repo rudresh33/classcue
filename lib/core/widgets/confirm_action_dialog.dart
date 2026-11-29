@@ -72,7 +72,7 @@ class ConfirmActionDialog extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: (confirmColor ?? AppTheme.primaryIndigo).withValues(
+              color: (confirmColor ?? AppTheme.champagneGoldDark).withValues(
                 alpha: 0.12,
               ),
               borderRadius: BorderRadius.circular(10),
@@ -80,7 +80,7 @@ class ConfirmActionDialog extends StatelessWidget {
             child: Icon(
               Icons.fact_check_outlined,
               size: 20,
-              color: confirmColor ?? AppTheme.primaryIndigo,
+              color: confirmColor ?? AppTheme.champagneGoldDark,
             ),
           ),
           const SizedBox(width: 10),
@@ -155,25 +155,25 @@ class ConfirmActionDialog extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFEF3C7),
+                  color: AppTheme.pendingStyle.background,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFFCD34D)),
+                  border: Border.all(color: AppTheme.pendingStyle.border),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.warning_amber_rounded,
                       size: 16,
-                      color: Color(0xFFB45309),
+                      color: AppTheme.pendingStyle.foreground,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         warningText!,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: Color(0xFF92400E),
+                          color: AppTheme.pendingStyle.foreground,
                           height: 1.35,
                         ),
                       ),

@@ -483,7 +483,7 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
               const Icon(
                 Icons.auto_awesome_rounded,
                 size: 16,
-                color: AppTheme.primaryIndigo,
+                color: AppTheme.champagneGoldDark,
               ),
               const SizedBox(width: 6),
               const Expanded(
@@ -504,7 +504,7 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                   icon: const Icon(
                     Icons.refresh_rounded,
                     size: 17,
-                    color: AppTheme.primaryIndigo,
+                    color: AppTheme.champagneGoldDark,
                   ),
                 ),
             ],
@@ -583,7 +583,7 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                       ? Icons.check_rounded
                       : Icons.date_range_rounded,
                   size: 15,
-                  color: AppTheme.primaryIndigo,
+                  color: AppTheme.champagneGoldDark,
                 ),
                 label: Text(
                   _daysAhead >= 14 ? 'Showing 14 days' : 'Search 14 days',
@@ -625,7 +625,7 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                     'Finding conflict-free slots...',
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: AppTheme.secondarySlate,
+                      color: AppTheme.inkSecondary,
                     ),
                   ),
                 ],
@@ -778,7 +778,7 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                   const Icon(
                     Icons.tune_rounded,
                     size: 18,
-                    color: AppTheme.secondarySlate,
+                    color: AppTheme.inkSecondary,
                   ),
                   const SizedBox(width: 8),
                   const Expanded(
@@ -831,6 +831,12 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                     children: [
                       Expanded(
                         child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 11,
+                            ),
+                          ),
                           onPressed: () async {
                             final picked = await showTimePicker(
                               context: context,
@@ -843,12 +849,21 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                           },
                           child: Text(
                             'Start ${DateTimeUtils.formatTimeOfDay(_manualStart)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12.5),
                           ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 11,
+                            ),
+                          ),
                           onPressed: () async {
                             final picked = await showTimePicker(
                               context: context,
@@ -861,6 +876,9 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                           },
                           child: Text(
                             'End ${DateTimeUtils.formatTimeOfDay(_manualEnd)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12.5),
                           ),
                         ),
                       ),
@@ -989,12 +1007,13 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
 
     return SafeArea(
       top: false,
+      bottom: false,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           20,
           12,
           20,
-          20 + MediaQuery.viewInsetsOf(context).bottom,
+          AppTheme.sheetBottomPadding(context, extra: 20),
         ),
         child: DraggableScrollableSheet(
           initialChildSize: 0.88,
@@ -1004,6 +1023,7 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
           builder: (context, scrollCtrl) {
             return ListView(
               controller: scrollCtrl,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: [
                 Center(
                   child: Container(
@@ -1086,6 +1106,12 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                     children: [
                       Expanded(
                         child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 11,
+                            ),
+                          ),
                           onPressed: () async {
                             final today = DateTimeUtils.todayIst();
                             final picked = await showDatePicker(
@@ -1106,12 +1132,21 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                           ),
                           label: Text(
                             DateTimeUtils.formatCampusDate(_closesAtIstDate),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12.5),
                           ),
                         ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 11,
+                            ),
+                          ),
                           onPressed: () async {
                             final picked = await showTimePicker(
                               context: context,
@@ -1121,9 +1156,12 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                               setState(() => _closesAtIstTime = picked);
                             }
                           },
-                          icon: const Icon(Icons.timer_outlined, size: 16),
+                          icon: const Icon(Icons.timer_outlined, size: 15),
                           label: Text(
                             '${DateTimeUtils.formatTimeOfDay(_closesAtIstTime)} IST',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12.5),
                           ),
                         ),
                       ),
@@ -1138,15 +1176,19 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                   // Selected poll options list
                   Row(
                     children: [
-                      Text(
-                        'Selected Poll Options (${_options.length}/4)',
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
+                      Expanded(
+                        child: Text(
+                          'Selected Poll Options (${_options.length}/4)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                      const Spacer(),
-                      if (_options.length < 2)
+                      if (_options.length < 2) ...[
+                        const SizedBox(width: 8),
                         const Text(
                           'Add at least 2',
                           style: TextStyle(
@@ -1155,6 +1197,7 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                             color: AppTheme.inkMuted,
                           ),
                         ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -1271,7 +1314,7 @@ class _CreatePollSheetState extends State<CreatePollSheet> {
                   style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w800,
-                    color: AppTheme.primaryIndigo,
+                    color: AppTheme.champagneGoldDark,
                   ),
                 ),
                 const SizedBox(width: 8),

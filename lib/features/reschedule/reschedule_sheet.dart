@@ -317,7 +317,7 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
     String? pRoomId;
     String scope = 'temporary';
     bool openCoverage = false;
-    Color accentColor = AppTheme.primaryIndigo;
+    Color accentColor = AppTheme.inkPrimary;
     String confirmLabel = 'Publish Update';
 
     if (_mode == _FacultyActionMode.cancelOrPending) {
@@ -500,7 +500,7 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
               const Icon(
                 Icons.auto_awesome_rounded,
                 size: 16,
-                color: AppTheme.primaryIndigo,
+                color: AppTheme.champagneGoldDark,
               ),
               const SizedBox(width: 6),
               const Expanded(
@@ -521,7 +521,7 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
                   icon: const Icon(
                     Icons.refresh_rounded,
                     size: 17,
-                    color: AppTheme.primaryIndigo,
+                    color: AppTheme.champagneGoldDark,
                   ),
                 ),
             ],
@@ -593,7 +593,7 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
                       ? Icons.check_rounded
                       : Icons.date_range_rounded,
                   size: 15,
-                  color: AppTheme.primaryIndigo,
+                  color: AppTheme.champagneGoldDark,
                 ),
                 label: Text(
                   _daysAhead >= 14 ? 'Showing 14 days' : 'Show more · 14 days',
@@ -635,7 +635,7 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
                     'Finding conflict-free slots...',
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: AppTheme.secondarySlate,
+                      color: AppTheme.inkSecondary,
                     ),
                   ),
                 ],
@@ -747,24 +747,40 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
     final segments = <ButtonSegment<_FacultyActionMode>>[
       const ButtonSegment(
         value: _FacultyActionMode.cancelOrPending,
-        label: Text('Cancel'),
-        icon: Icon(Icons.cancel_outlined, size: 16),
+        label: Text(
+          'Cancel',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12),
+        ),
       ),
       const ButtonSegment(
         value: _FacultyActionMode.reschedule,
-        label: Text('Move'),
-        icon: Icon(Icons.event_repeat_rounded, size: 16),
+        label: Text(
+          'Move',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12),
+        ),
       ),
       const ButtonSegment(
         value: _FacultyActionMode.roomChange,
-        label: Text('Room'),
-        icon: Icon(Icons.meeting_room_outlined, size: 16),
+        label: Text(
+          'Room',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12),
+        ),
       ),
       if (_canRestore)
         const ButtonSegment(
           value: _FacultyActionMode.restoreScheduled,
-          label: Text('Restore'),
-          icon: Icon(Icons.restore_rounded, size: 16),
+          label: Text(
+            'Restore',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12),
+          ),
         ),
     ];
 
@@ -780,14 +796,16 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
 
     return SafeArea(
       top: false,
+      bottom: false,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           20,
           12,
           20,
-          20 + MediaQuery.viewInsetsOf(context).bottom,
+          AppTheme.sheetBottomPadding(context, extra: 20),
         ),
         child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -880,11 +898,17 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
               ],
               const SizedBox(height: 14),
 
-              // Segmented action selector
+              // Segmented action selector (compact iconless for 360px 4-segment safety)
               SegmentedButton<_FacultyActionMode>(
                 segments: segments,
                 selected: {_mode},
                 showSelectedIcon: false,
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  padding: WidgetStatePropertyAll(
+                    EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                  ),
+                ),
                 onSelectionChanged: (selection) {
                   setState(() {
                     _mode = selection.first;
@@ -990,20 +1014,38 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 11,
+                          ),
+                        ),
                         onPressed: () => _pickTime(isStart: true),
-                        icon: const Icon(Icons.schedule_rounded, size: 16),
+                        icon: const Icon(Icons.schedule_rounded, size: 15),
                         label: Text(
                           'Start ${DateTimeUtils.formatTimeOfDay(_startTime)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12.5),
                         ),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 11,
+                          ),
+                        ),
                         onPressed: () => _pickTime(isStart: false),
-                        icon: const Icon(Icons.schedule_rounded, size: 16),
+                        icon: const Icon(Icons.schedule_rounded, size: 15),
                         label: Text(
                           'End ${DateTimeUtils.formatTimeOfDay(_endTime)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12.5),
                         ),
                       ),
                     ),
@@ -1044,27 +1086,22 @@ class _RescheduleSheetState extends State<RescheduleSheet> {
                   style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
-                    Expanded(
-                      child: ChoiceChip(
-                        label: const Center(
-                          child: Text('Temporary (This date)'),
-                        ),
-                        selected: _changeScope == 'temporary',
-                        onSelected: (_) =>
-                            setState(() => _changeScope = 'temporary'),
-                      ),
+                    ChoiceChip(
+                      label: const Text('Temporary (This date)'),
+                      selected: _changeScope == 'temporary',
+                      onSelected: (_) =>
+                          setState(() => _changeScope = 'temporary'),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: ChoiceChip(
-                        label: const Center(child: Text('Permanent (Weekly)')),
-                        selected: _changeScope == 'permanent',
-                        onSelected: _canMakePermanent
-                            ? (_) => setState(() => _changeScope = 'permanent')
-                            : null,
-                      ),
+                    ChoiceChip(
+                      label: const Text('Permanent (Weekly)'),
+                      selected: _changeScope == 'permanent',
+                      onSelected: _canMakePermanent
+                          ? (_) => setState(() => _changeScope = 'permanent')
+                          : null,
                     ),
                   ],
                 ),
@@ -1212,7 +1249,7 @@ class _ConflictCheckBanner extends StatelessWidget {
             SizedBox(width: 10),
             Text(
               'Checking cohort, faculty & room conflicts...',
-              style: TextStyle(fontSize: 12.5, color: AppTheme.secondarySlate),
+              style: TextStyle(fontSize: 12.5, color: AppTheme.inkSecondary),
             ),
           ],
         ),
@@ -1344,19 +1381,23 @@ class _ConflictCheckBanner extends StatelessWidget {
                         ? Icons.computer_rounded
                         : Icons.meeting_room_outlined,
                     size: 14,
-                    color: isSelected ? Colors.white : AppTheme.primaryIndigo,
+                    color: isSelected
+                        ? AppTheme.pureWhite
+                        : AppTheme.champagneGoldDark,
                   ),
                   label: Text(
                     r.isLab ? '${r.roomNumber} (Lab)' : r.roomNumber,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: isSelected ? Colors.white : AppTheme.inkPrimary,
+                      color: isSelected
+                          ? AppTheme.pureWhite
+                          : AppTheme.inkPrimary,
                     ),
                   ),
                   backgroundColor: isSelected
-                      ? AppTheme.primaryIndigo
-                      : Colors.white,
+                      ? AppTheme.inkPrimary
+                      : AppTheme.pureWhite,
                   onPressed: () => onSelectRoom!(r.id),
                 );
               }).toList(),

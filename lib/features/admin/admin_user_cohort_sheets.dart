@@ -128,14 +128,16 @@ class _AdminEditUserSheetState extends State<AdminEditUserSheet> {
 
     return SafeArea(
       top: false,
+      bottom: false,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           20,
           12,
           20,
-          20 + MediaQuery.viewInsetsOf(context).bottom,
+          AppTheme.sheetBottomPadding(context, extra: 20),
         ),
         child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           child: Form(
             key: _formKey,
             child: Column(
@@ -557,6 +559,8 @@ class _AdminCohortDialogState extends State<AdminCohortDialog> {
                   icon: const Icon(Icons.upgrade_rounded, size: 18),
                   label: Text(
                     'Promote Sem ${_romans[_semester]} → Sem ${_romans[_semester + 1]}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -599,6 +603,7 @@ class _AdminCohortDialogState extends State<AdminCohortDialog> {
               DropdownButtonFormField<int>(
                 key: ValueKey('cohort_sem_$_semester'),
                 initialValue: _semester,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Semester (1–12)',
                   isDense: true,
@@ -607,7 +612,10 @@ class _AdminCohortDialogState extends State<AdminCohortDialog> {
                   12,
                   (i) => DropdownMenuItem(
                     value: i + 1,
-                    child: Text('Semester ${i + 1} (${_romans[i + 1]})'),
+                    child: Text(
+                      'Semester ${i + 1} (${_romans[i + 1]})',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
                 onChanged: (v) {
@@ -622,14 +630,33 @@ class _AdminCohortDialogState extends State<AdminCohortDialog> {
               const SizedBox(height: 6),
               SegmentedButton<String>(
                 segments: const [
-                  ButtonSegment(value: 'official', label: Text('Official')),
+                  ButtonSegment(
+                    value: 'official',
+                    label: Text(
+                      'Official',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
                   ButtonSegment(
                     value: 'provisional',
-                    label: Text('Provisional'),
+                    label: Text(
+                      'Provisional',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12),
+                    ),
                   ),
                 ],
                 selected: {_timetableStatus},
                 showSelectedIcon: false,
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  padding: WidgetStatePropertyAll(
+                    EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  ),
+                ),
                 onSelectionChanged: (sel) =>
                     setState(() => _timetableStatus = sel.first),
               ),

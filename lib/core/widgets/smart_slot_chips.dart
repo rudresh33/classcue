@@ -12,25 +12,25 @@ smartSlotSourceStyle(String slotSource) {
     case 'freed_by_cancellation':
       return (
         label: 'Freed Slot',
-        fg: const Color(0xFF047857),
-        bg: const Color(0xFFD1FAE5),
-        border: const Color(0xFF6EE7B7),
+        fg: AppTheme.scheduledStyle.foreground,
+        bg: AppTheme.scheduledStyle.background,
+        border: AppTheme.scheduledStyle.border,
         icon: Icons.bolt_rounded,
       );
     case 'saturday_makeup':
       return (
         label: 'Sat Make-up',
-        fg: const Color(0xFFB45309),
-        bg: const Color(0xFFFEF3C7),
-        border: const Color(0xFFFCD34D),
+        fg: AppTheme.pendingStyle.foreground,
+        bg: AppTheme.pendingStyle.background,
+        border: AppTheme.pendingStyle.border,
         icon: Icons.weekend_outlined,
       );
     default:
       return (
         label: 'Open Gap',
-        fg: const Color(0xFF1D4ED8),
-        bg: const Color(0xFFDBEAFE),
-        border: const Color(0xFF93C5FD),
+        fg: AppTheme.rescheduledStyle.foreground,
+        bg: AppTheme.rescheduledStyle.background,
+        border: AppTheme.rescheduledStyle.border,
         icon: Icons.schedule_rounded,
       );
   }
@@ -62,10 +62,10 @@ class SmartSlotCard extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.all(11),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFEEF2FF) : Colors.white,
+          color: isSelected ? AppTheme.champagneGoldSoft : AppTheme.pureWhite,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isSelected ? AppTheme.primaryIndigo : AppTheme.cardBorder,
+            color: isSelected ? AppTheme.champagneGold : AppTheme.cardBorder,
             width: isSelected ? 1.5 : 1,
           ),
         ),
@@ -131,7 +131,7 @@ class SmartSlotCard extends StatelessWidget {
               const SizedBox(width: 8),
               const Icon(
                 Icons.check_circle_rounded,
-                color: AppTheme.primaryIndigo,
+                color: AppTheme.inkPrimary,
                 size: 22,
               ),
             ],

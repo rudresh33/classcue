@@ -1,3 +1,4 @@
+export 'brand_logo.dart';
 export 'confirm_action_dialog.dart';
 export 'empty_state_view.dart';
 export 'lecture_card.dart';

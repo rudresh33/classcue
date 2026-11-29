@@ -328,6 +328,7 @@ class _LectureDetailSheetState extends State<LectureDetailSheet> {
 
     return SafeArea(
       top: false,
+      bottom: false,
       child: DraggableScrollableSheet(
         initialChildSize: 0.72,
         minChildSize: 0.45,
@@ -336,7 +337,12 @@ class _LectureDetailSheetState extends State<LectureDetailSheet> {
         builder: (context, scrollController) {
           return ListView(
             controller: scrollController,
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              12,
+              20,
+              AppTheme.sheetBottomPadding(context, extra: 24),
+            ),
             children: [
               Center(
                 child: Container(
@@ -365,7 +371,7 @@ class _LectureDetailSheetState extends State<LectureDetailSheet> {
                             fontWeight: FontWeight.w800,
                             color: isCourseAwareCovered
                                 ? AppTheme.coveredStyle.foreground
-                                : AppTheme.primaryIndigo,
+                                : AppTheme.champagneGoldDark,
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -471,9 +477,9 @@ class _LectureDetailSheetState extends State<LectureDetailSheet> {
                         label:
                             'Partial Cover · ${DateTimeUtils.formatDurationLabel(_session.startTime, _session.endTime)} of ${DateTimeUtils.formatDurationLabel(_session.preCoverageStartTime!, _session.preCoverageEndTime!)}',
                         icon: Icons.pie_chart_outline_rounded,
-                        foreground: const Color(0xFF0F766E),
-                        background: const Color(0xFFCCFBF1),
-                        border: const Color(0xFF5EEAD4),
+                        foreground: AppTheme.coveredStyle.foreground,
+                        background: AppTheme.coveredStyle.background,
+                        border: AppTheme.coveredStyle.border,
                       ),
                     ],
                   ),
@@ -683,33 +689,46 @@ class _LectureDetailSheetState extends State<LectureDetailSheet> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            InfoPill(
-                              label: entry.actionLabel,
-                              foreground: entry.isUndo
-                                  ? AppTheme.pendingStyle.foreground
-                                  : AppTheme.primaryIndigo,
-                              background: entry.isUndo
-                                  ? AppTheme.pendingStyle.background
-                                  : const Color(0xFFEEF2FF),
-                              border: entry.isUndo
-                                  ? AppTheme.pendingStyle.border
-                                  : const Color(0xFFC7D2FE),
-                            ),
-                            if (entry.isUndone) ...[
-                              const SizedBox(width: 6),
-                              const InfoPill(label: 'Undone'),
-                            ],
-                            const Spacer(),
-                            Text(
-                              DateTimeUtils.formatTimestampIst(entry.createdAt),
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppTheme.inkMuted,
+                        SizedBox(
+                          width: double.infinity,
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  InfoPill(
+                                    label: entry.actionLabel,
+                                    foreground: entry.isUndo
+                                        ? AppTheme.pendingStyle.foreground
+                                        : AppTheme.champagneGoldDark,
+                                    background: entry.isUndo
+                                        ? AppTheme.pendingStyle.background
+                                        : AppTheme.champagneGoldSoft,
+                                    border: entry.isUndo
+                                        ? AppTheme.pendingStyle.border
+                                        : AppTheme.champagneGoldBorder,
+                                  ),
+                                  if (entry.isUndone)
+                                    const InfoPill(label: 'Undone'),
+                                ],
                               ),
-                            ),
-                          ],
+                              Text(
+                                DateTimeUtils.formatTimestampIst(
+                                  entry.createdAt,
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.inkMuted,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 6),
                         Text(
@@ -727,7 +746,7 @@ class _LectureDetailSheetState extends State<LectureDetailSheet> {
                             entry.reason!.trim(),
                             style: const TextStyle(
                               fontSize: 12,
-                              color: AppTheme.secondarySlate,
+                              color: AppTheme.inkSecondary,
                             ),
                           ),
                         ],
@@ -761,7 +780,7 @@ class _DetailLine extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 17, color: AppTheme.primaryIndigo),
+        Icon(icon, size: 17, color: AppTheme.champagneGoldDark),
         const SizedBox(width: 10),
         Expanded(
           child: Column(

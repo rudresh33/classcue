@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -105,63 +106,74 @@ class _RoleShellScreenState extends State<RoleShellScreen>
     );
 
     final safeIndex = _selectedIndex.clamp(0, tabs.length - 1);
+    final badgeMaxWidth = (MediaQuery.sizeOf(context).width * 0.52).clamp(
+      130.0,
+      210.0,
+    );
 
-    return MobileShellFrame(
-      child: Scaffold(
-        appBar: AppBar(
-          titleSpacing: 16,
-          title: Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryIndigo,
-                  borderRadius: BorderRadius.circular(8),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.systemUiOverlayStyle,
+      child: MobileShellFrame(
+        child: Scaffold(
+          appBar: AppBar(
+            titleSpacing: 14,
+            title: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                BrandLogo(size: 28, borderRadius: 7, padding: 2),
+                SizedBox(width: 9),
+                Flexible(
+                  child: Text(
+                    'ClassCue',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                child: const Icon(
-                  Icons.event_available_rounded,
-                  color: Colors.white,
-                  size: 18,
-                ),
-              ),
-              const SizedBox(width: 9),
-              const Text('ClassCue'),
-            ],
-          ),
-          actions: [
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: RoleBadge(
-                profile: profile,
-                cohort: auth.userCohort,
-                onTap: () => ProfileSheet.show(context),
-              ),
+              ],
             ),
-          ],
-          bottom: const PreferredSize(
-            preferredSize: Size.fromHeight(1),
-            child: Divider(height: 1),
-          ),
-        ),
-        body: IndexedStack(
-          index: safeIndex,
-          children: tabs.map((t) => t.page).toList(),
-        ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: safeIndex,
-          onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
-          destinations: tabs.map((t) {
-            return NavigationDestination(
-              icon: _BadgedIcon(icon: t.icon, count: t.badgeCount),
-              selectedIcon: _BadgedIcon(
-                icon: t.selectedIcon,
-                count: t.badgeCount,
-                selected: true,
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: badgeMaxWidth),
+                  child: RoleBadge(
+                    profile: profile,
+                    cohort: auth.userCohort,
+                    onTap: () => ProfileSheet.show(context),
+                  ),
+                ),
               ),
-              label: t.label,
-            );
-          }).toList(),
+            ],
+            bottom: const PreferredSize(
+              preferredSize: Size.fromHeight(1),
+              child: Divider(height: 1),
+            ),
+          ),
+          body: IndexedStack(
+            index: safeIndex,
+            children: tabs.map((t) => t.page).toList(),
+          ),
+          bottomNavigationBar: DecoratedBox(
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: AppTheme.cardBorder)),
+            ),
+            child: NavigationBar(
+              selectedIndex: safeIndex,
+              onDestinationSelected: (idx) =>
+                  setState(() => _selectedIndex = idx),
+              destinations: tabs.map((t) {
+                return NavigationDestination(
+                  icon: _BadgedIcon(icon: t.icon, count: t.badgeCount),
+                  selectedIcon: _BadgedIcon(
+                    icon: t.selectedIcon,
+                    count: t.badgeCount,
+                    selected: true,
+                  ),
+                  label: t.label,
+                );
+              }).toList(),
+            ),
+          ),
         ),
       ),
     );
@@ -278,7 +290,7 @@ class _BadgedIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final iconWidget = Icon(
       icon,
-      color: selected ? AppTheme.primaryIndigo : AppTheme.inkMuted,
+      color: selected ? AppTheme.inkPrimary : AppTheme.inkMuted,
     );
     if (count <= 0) return iconWidget;
     return Badge.count(count: count, maxCount: 99, child: iconWidget);
